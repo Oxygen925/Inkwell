@@ -14,7 +14,7 @@ import { initWork } from "./core/sample.ts";
 import { stripTags } from "./core/speech.ts";
 import { computeState, knows, threadRefs } from "./core/kernel/state.ts";
 import { Work } from "./core/store.ts";
-import { editNode } from "./core/tree.ts";
+import { editNode, rewind } from "./core/tree.ts";
 import type { Node, WorkConfig } from "./core/types.ts";
 
 const MOCK = { backend: "mock" as const, model: "mock" };
@@ -566,6 +566,11 @@ describe("시나리오로 돌아가기 (2026-11-24)", () => {
       expect(work.approval("contract", revised.id)).toBe("approve");
       expect(work.node(r.scenes[0]!)!.contract).toBe(revised.id);
       expect(work.marks().filter((m) => m.kind === "flagged")).toHaveLength(0);
+      // 버린 계약은 승인 기록이 남아 있어도 다시 쓰지 않는다: 같은 자리로 되감아 돌리면 새로 기획해 승인을 기다린다
+      rewind(work, work.node(r.scenes[0]!)!.parent!);
+      const again = await run(work);
+      expect(again.gate?.kind).toBe("contract");
+      expect([firstId, revised.id]).not.toContain(again.gate!.target!);
     } finally {
       delete mockScript.review;
       cleanup();

@@ -269,7 +269,10 @@ function logContract(view: StateView, contract: SceneContract, log: (l: string) 
 /** 현재 위치 뒤에 쓸, 승인되었고 아직 쓰이지 않은 계약 */
 function pendingContract(work: Work, after: NodeId | undefined, rewriteOf?: NodeId): SceneContract | undefined {
   const used = new Set(work.rawNodes().map((n) => n.contract).filter(Boolean));
-  const c = work.contracts().filter((x) => x.after === after && x.rewriteOf === rewriteOf && !used.has(x.id)).pop();
+  const all = work.contracts();
+  // 시나리오를 고쳐 쓰면서 버린 계약(다른 계약이 revises로 가리키는 것)은 다시 쓰지 않는다
+  const superseded = new Set(all.map((x) => x.revises).filter(Boolean));
+  const c = all.filter((x) => x.after === after && x.rewriteOf === rewriteOf && !used.has(x.id) && !superseded.has(x.id)).pop();
   if (!c) return undefined;
   const d = work.approval("contract", c.id);
   if (d === "approve") return c;
