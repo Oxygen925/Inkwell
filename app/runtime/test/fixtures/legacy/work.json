@@ -1,0 +1,69 @@
+{
+  "gates": {
+    "contract": true,
+    "chapter": false,
+    "conflict": true,
+    "newEntity": false
+  },
+  "chapterMaxScenes": 6,
+  "queueMax": 20,
+  "summaryChars": 6000,
+  "mode": "novel",
+  "title": "갈매기섬 등대",
+  "models": {
+    "plan": {
+      "backend": "siwc",
+      "model": "gpt-6-luna",
+      "effort": "high"
+    },
+    "write": {
+      "backend": "siwc",
+      "model": "gpt-6-luna",
+      "effort": "high"
+    },
+    "review": {
+      "backend": "siwc",
+      "model": "gpt-6-luna",
+      "effort": "high"
+    },
+    "extract": {
+      "backend": "siwc",
+      "model": "gpt-6-luna",
+      "effort": "high"
+    },
+    "summarize": {
+      "backend": "siwc",
+      "model": "gpt-6-luna",
+      "effort": "high"
+    }
+  },
+  "length": {
+    "min": 1000,
+    "target": 1500,
+    "max": 2500
+  },
+  "limits": {
+    "continueMax": 2,
+    "repairCalls": 4,
+    "maxCalls": 30,
+    "hardStreak": 2
+  },
+  "statusAttrs": [
+    "현재 위치",
+    "위치",
+    "소지품",
+    "복장",
+    "부상",
+    "건강",
+    "기분",
+    "현재 목표"
+  ],
+  "style": {
+    "enabled": true,
+    "window": 3,
+    "offAfter": 3,
+    "threshold": 3,
+    "maxGuides": 5
+  },
+  "rules": {}
+}

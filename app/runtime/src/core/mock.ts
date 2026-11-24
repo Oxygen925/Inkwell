@@ -1,0 +1,105 @@
+// 가짜 백엔드. 과업 줄("과업: write" 등)을 보고 정해진 응답을 돌려준다. 테스트와 구조 확인용.
+
+import type { BackendCapabilities, GenerateRequest, LLMBackend, ModelInfo, StreamEvent } from "../llm/types.ts";
+import { mockDraftReply, mockRedoReply } from "./mock-draft.ts";
+
+export const MOCK_SCENE = `새벽 다섯 시, 갈매기섬 등대의 회전등이 꺼졌다. 한서윤은 아버지의 일지를 품에 안고 계단을 내려왔다. 심장이 쿵쾅거렸다.
+
+포구에는 강도현이 먼저 와 있었다. 도현은 해경 부표 관리 기록부를 복사한 종이를 내밀었다. [[강도현>한서윤]] "7번 부표는 섬 북쪽 암초 근처야. 지금은 쓰지 않는 부표래."
+
+[[한서윤>강도현]] "그럼 아버지는 왜 거기를 적어 두셨을까요?"
+
+도현은 대답하지 않고 바다 쪽을 바라보았다. 안개 너머로 부표의 윤곽이 희미하게 보여졌다.`;
+
+export const MOCK_CONTINUE = `
+
+두 사람은 도현의 작은 배에 올랐다. 서윤은 뱃전을 붙잡고 북쪽 암초를 바라보았다. 물결이 거칠어질수록 부표는 조금씩 가까워졌다. 부표 옆구리에는 누군가 긁어 놓은 숫자가 있었다. 서윤은 그 숫자를 일지 마지막 장의 글씨와 견주어 보았다. [[한서윤>혼잣말]] "같은 글씨야."`;
+
+/** UI 확인용: 조각 사이 지연 (HARNESS_MOCK_DELAY 환경 변수, 밀리초) */
+const MOCK_DELAY_MS = Number(process.env.HARNESS_MOCK_DELAY ?? 0);
+
+/** 테스트가 과업별 응답을 바꿔 끼운다 */
+export const mockScript: Partial<Record<string, (req: GenerateRequest) => string>> = {};
+
+const lastContent = (req: GenerateRequest) => req.messages[req.messages.length - 1]?.content ?? "";
+
+function reply(task: string, req: GenerateRequest): string {
+  const scripted = mockScript[task];
+  if (scripted) return scripted(req);
+  if (task === "draft_redo") return mockRedoReply(lastContent(req));
+  if (task.startsWith("draft_")) return mockDraftReply(task) ?? "";
+  switch (task) {
+    case "plan":
+      return JSON.stringify({
+        gist: "서윤과 도현이 새벽에 7번 부표를 확인하러 간다.",
+        cast: ["한서윤", "강도현"],
+        pov: "한서윤",
+        location: "갈매기섬 등대",
+        mentions: ["한정호", "없는사람"],
+        introduces: [],
+        threads: lastContent(req).includes("- [t1]") ? ["t1", "t9"] : [],
+        time: { relation: "later", label: "다음 날 새벽" },
+        must: ["서윤과 도현이 7번 부표의 위치를 확인한다"],
+        mustNot: ["아버지의 행방이 밝혀진다"],
+        closesChapter: false,
+      });
+    case "write":
+      return MOCK_SCENE;
+    case "continue":
+      return MOCK_CONTINUE;
+    case "review":
+      return JSON.stringify({
+        must: [{ id: "m1", status: "done", quote: "7번 부표는 섬 북쪽 암초 근처야" }],
+        findings: [],
+      });
+    case "rewrite": {
+      const last = req.messages[req.messages.length - 1]?.content ?? "";
+      const para = last.match(/# 고칠 문단\n([\s\S]*?)\n\n# 문제/)?.[1] ?? "";
+      return para.replace(/심장이 쿵쾅거렸다/g, "가슴이 뛰었다").replace(/보여졌다/g, "보였다");
+    }
+    case "extract":
+      return JSON.stringify({
+        entities: [],
+        facts: [
+          { subject: "한서윤", attr: "현재 위치", value: "섬 북쪽 암초 근처 배 위", category: "state", replaces: null, quote: "두 사람은 도현의 작은 배에 올랐다" },
+          { subject: "강도현", attr: "7번 부표 정보", value: "섬 북쪽 암초 근처, 지금은 쓰지 않음", category: "event", replaces: null, quote: "7번 부표는 섬 북쪽 암초 근처야" },
+        ],
+        presence: { cast: ["한서윤", "강도현"], location: "갈매기섬 등대" },
+        threads: lastContent(req).includes("- [t1]")
+          ? [{ ref: "t1", status: "advanced", quote: "그럼 아버지는 왜 거기를 적어 두셨을까요?" }]
+          : [{ ref: null, description: "아버지가 일지에 7번 부표를 적어 둔 이유", status: "open", quote: "그럼 아버지는 왜 거기를 적어 두셨을까요?" }],
+        time: { label: "다음 날 새벽", relation: "later", quote: "새벽 다섯 시, 갈매기섬 등대의 회전등이 꺼졌다" },
+      });
+    case "chapter":
+      return "서윤과 도현은 7번 부표의 위치를 확인하고 배를 타고 부표에 다가갔다.";
+    case "judge":
+      return JSON.stringify({
+        findings: [{ rule: "style.judge.rhythm", quote: "도현은 대답하지 않고 바다 쪽을 바라보았다", message: "문장 끝맺음이 단조롭다" }],
+      });
+    case "summarize":
+      return "서윤과 도현은 새벽에 포구에서 만나 해경 부표 관리 기록부로 7번 부표의 위치를 확인했다. 부표는 섬 북쪽 암초 근처에 있었다.";
+    default:
+      return "";
+  }
+}
+
+export class MockBackend implements LLMBackend {
+  readonly id = "mock";
+  readonly capabilities: BackendCapabilities = { temperature: false, maxOutputTokens: false, reasoningEffort: true, systemPrompt: "message" };
+
+  async listModels(): Promise<ModelInfo[]> {
+    return [{ id: "mock" }];
+  }
+
+  async *generate(req: GenerateRequest): AsyncIterable<StreamEvent> {
+    const last = req.messages[req.messages.length - 1]?.content ?? "";
+    const task = last.match(/과업:\s*(\w+)/)?.[1] ?? "";
+    const text = reply(task, req);
+    for (let i = 0; i < text.length; i += 40) {
+      if (req.signal?.aborted) throw new Error("aborted");
+      if (MOCK_DELAY_MS) await Bun.sleep(MOCK_DELAY_MS);
+      yield { type: "text", delta: text.slice(i, i + 40) };
+    }
+    yield { type: "done", finishReason: "complete", usage: { inputTokens: Math.round(req.messages.reduce((s, m) => s + m.content.length, 0) / 2), outputTokens: Math.round(text.length / 2) } };
+  }
+}

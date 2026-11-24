@@ -1,0 +1,13 @@
+{
+  "name": "narrative-harness",
+  "private": true,
+  "scripts": {
+    "build": "cd web && bun run build",
+    "start": "cd runtime && bun run start",
+    "dev:runtime": "cd runtime && bun run src/dev.ts",
+    "dev:web": "cd web && bun run dev",
+    "cli": "cd runtime && bun run src/cli.ts",
+    "test": "cd runtime && bun test",
+    "check": "cd runtime && bunx tsc --noEmit && cd ../web && bun run check"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "harness-dev",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "app/runtime/src/dev.ts"],
+      "port": 8787,
+      "url": "http://127.0.0.1:8787"
+    },
+    {
+      "name": "harness-verify",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "app/runtime/src/dev.ts", "--port", "8790", "--works", "app/works-verify"],
+      "port": 8790,
+      "url": "http://127.0.0.1:8790"
+    },
+    {
+      "name": "harness-verify-slow",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "app/runtime/src/dev.ts", "--port", "8790", "--works", "app/works-verify", "--delay", "400"],
+      "port": 8790,
+      "url": "http://127.0.0.1:8790"
+    }
+  ]
+}

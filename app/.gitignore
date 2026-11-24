@@ -1,0 +1,7 @@
+node_modules/
+works/
+works-verify/
+web/build/
+web/.svelte-kit/
+*.log
+.env
