@@ -563,6 +563,9 @@ describe("시나리오로 돌아가기 (2026-11-24)", () => {
       expect(replan).toContain("위 '고칠 계약'을 고쳐서 다시 낸다");
       const revised = work.contracts().pop()!;
       expect(revised.revises).toBe(firstId);
+      // 맡은 아웃라인 항목은 앞 계약에서 물려받는다 (고쳐 쓰는 기획에는 covers를 묻지 않는다)
+      expect(revised.covers).toEqual([`서윤이 아버지의 일지에서 "7번 부표"를 발견한다. (완료)`]);
+      expect(replan).not.toContain(`"covers"`);
       expect(work.approval("contract", revised.id)).toBe("approve");
       expect(work.node(r.scenes[0]!)!.contract).toBe(revised.id);
       expect(work.marks().filter((m) => m.kind === "flagged")).toHaveLength(0);

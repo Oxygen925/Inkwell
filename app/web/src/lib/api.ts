@@ -132,6 +132,7 @@ export interface Gate {
 		must: { id: string; text: string }[];
 		mustNot: { id: string; text: string }[];
 		scenario?: { id: string; text: string }[];
+		covers?: string[];
 		closesChapter?: boolean;
 	};
 }

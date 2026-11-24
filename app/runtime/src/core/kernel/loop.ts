@@ -261,6 +261,7 @@ function logContract(view: StateView, contract: SceneContract, log: (l: string) 
   if (contract.mentions?.length) log(`  언급: ${contract.mentions.map((c) => nameOf(view, c)).join(", ")}`);
   if (contract.time) log(`  시간: ${contract.time.relation}${contract.time.label ? ` (${contract.time.label})` : ""}`);
   if (contract.threads?.move.length) log(`  줄기: ${contract.threads.move.map((id) => view.threads.get(id)?.description ?? id).join(" / ")}`);
+  for (const c of contract.covers ?? []) log(`  아웃라인 항목: ${c}`);
   for (const m of contract.must) log(`  반드시 [${m.id}] ${m.text}`);
   for (const m of contract.mustNot) log(`  금지   [${m.id}] ${m.text}`);
   for (const s of contract.scenario ?? []) log(`  시나리오 [${s.id}] ${s.text}`);

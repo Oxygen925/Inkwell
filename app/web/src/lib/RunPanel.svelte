@@ -68,6 +68,7 @@
 			<p class="muted">출연: {c.cast.join(', ')} · 시점: {c.pov}{c.location ? ` · 장소: ${c.location}` : ''}{c.mentions.length ? ` · 언급: ${c.mentions.join(', ')}` : ''}{c.introduces.length ? ` · 새 인물: ${c.introduces.join(', ')}` : ''}</p>
 			{#if c.time || c.threads?.length}<p class="muted">{c.time ? `시간: ${TIME_LABEL[c.time.relation] ?? c.time.relation}${c.time.label ? ` (${c.time.label})` : ''}` : ''}{c.threads?.length ? ` · 움직일 줄기: ${c.threads.join(' / ')}` : ''}</p>{/if}
 			{#if c.rewriteOf}<p class="muted">작가가 쓴 장면을 같은 자리에서 다시 쓰는 계약입니다.</p>{/if}
+			{#if c.covers?.length}<p class="muted">맡은 아웃라인 항목: {c.covers.join(' / ')}</p>{/if}
 			<ul>
 				{#each c.must as m (m.id)}<li>반드시 [{m.id}] {m.text}</li>{/each}
 				{#each c.mustNot as m (m.id)}<li>금지 [{m.id}] {m.text}</li>{/each}

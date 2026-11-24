@@ -43,7 +43,8 @@ app/runtime/src/
       blocks.ts         조립에 끼우는 블록
     plot/               플롯 작성
       index.ts          모듈 정의
-      plan.ts           기획 (계약 받기와 검증, 아웃라인 자르기, 기획의 조립)
+      plan.ts           기획 (계약 받기와 검증, 기획의 조립)
+      outline.ts        아웃라인을 기획에 싣는 모양과 진도 (항목 번호, 끝남, 넘어온 항목)
       threads.ts        이야기 줄기의 블록과 경고
       draft.ts draft-flow.ts draft-prompts.ts mock-draft.ts   작품 초안 만들기
 ```

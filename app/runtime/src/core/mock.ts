@@ -56,6 +56,8 @@ function reply(task: string, req: GenerateRequest): string {
           "두 사람이 도현의 배를 타고 부표로 가고, 서윤이 부표에 긁힌 숫자가 일지의 글씨와 같다는 것을 알아본다",
         ],
         mustNot: ["아버지의 행방이 밝혀진다"],
+        // 아웃라인에서 번호가 붙은 첫 항목을 맡는다. 계약에 covers를 묻지 않은 호출(고쳐 쓰기, 다시 쓰기)에서는 내지 않는다
+        ...(lastContent(req).includes('"covers"') ? { covers: [lastContent(req).match(/^- \[(o\d+)\]/m)?.[1]].filter(Boolean) } : {}),
         closesChapter: false,
       });
     case "write":

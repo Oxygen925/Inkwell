@@ -153,5 +153,25 @@ const dump = (label: string, calls: { recipe: string; messages: { role: string; 
   }
 }
 
+// 5) 아웃라인 진도: 끝난 항목 표시, 장면 수 상한에서 닫힐 때의 넘기는 지시, 다음 장으로 넘어온 항목. 기획 호출만 적는다
+{
+  const dir = mkdtempSync(join(tmpdir(), "baseline-outline-"));
+  try {
+    initWork(join(dir, "w"), { sample: true });
+    const w0 = new Work(join(dir, "w"));
+    w0.saveConfig({ ...w0.config, chapterMaxScenes: 2, gates: { contract: false, chapter: false, conflict: false, newEntity: false, outline: false } });
+    writeFileSync(
+      w0.p("plan", "outline.md"),
+      "# 줄거리 뼈대\n- 시작: 일지를 찾는다\n\n# 1장 일지\n- 서윤이 일지를 찾는다\n\n# 2장 부표\n- 도현이 부표의 위치를 찾는다\n- 두 사람이 부표로 간다\n- 백순자가 포구에서 두 사람을 지켜본다\n\n# 3장 침묵\n- 백순자가 입을 연다\n",
+      "utf8",
+    );
+    const work = new Work(join(dir, "w"));
+    const run = await runScenes(work, { count: 4, override: MOCK, log: () => {} });
+    dump("outline1", readCalls(work.p("runs", run.id, "calls.jsonl")).filter((c) => c.recipe === "plan"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 writeFileSync(out, lines.join("\n"), "utf8");
 console.log(`호출 ${lines.filter((l) => l.startsWith("\n########")).length}개를 적었습니다: ${out}`);
