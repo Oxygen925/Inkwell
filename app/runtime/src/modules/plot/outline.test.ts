@@ -8,7 +8,7 @@ import { runScenes } from "../../core/kernel/loop.ts";
 import { mockScript } from "../../core/mock.ts";
 import { initWork } from "../../core/sample.ts";
 import { Work } from "../../core/store.ts";
-import { rewind } from "../../core/tree.ts";
+import { editNode, rewind } from "../../core/tree.ts";
 import type { WorkConfig } from "../../core/types.ts";
 import { outlineProgress, outlineView } from "./outline.ts";
 
@@ -113,8 +113,15 @@ describe("아웃라인 진도 (2026-11-24)", () => {
       expect(p4).toContain("- [o2] 백순자가 입을 연다");
       expect(p4).not.toContain("두 사람이 부표로 간다");
       expect(work.contracts().pop()).toMatchObject({ chapter: "ch3", covers: ["백순자가 포구에서 두 사람을 지켜본다"] });
+      // 작가가 앞 장면을 고쳐도 진도는 그대로다 (고친 장면과 그 뒤에 다시 붙은 장면이 계약을 물려받는다)
+      const before = outlineProgress(work, work.path());
+      editNode(work, work.path()[0]!.id, "작가가 고친 첫 장면이다. 서윤은 등대에 있었다.");
+      const edited = outlineProgress(work, work.path());
+      expect([...edited.done]).toEqual([...before.done]);
+      expect([...edited.done]).toHaveLength(4);
+      expect([...edited.untracked]).toEqual([1]);
       // 진도는 경로에서 계산한다: 2장 첫 장면 뒤로 되감으면 그 뒤에 끝난 항목이 다시 남는다
-      rewind(work, r2.scenes[0]!);
+      rewind(work, work.path()[2]!.id);
       const back = outlineProgress(work, work.path());
       expect([...back.done]).toEqual(["서윤이 일지를 찾는다", "도현이 부표의 위치를 찾는다"]);
       expect([...back.untracked]).toEqual([1]);
