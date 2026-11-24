@@ -5,7 +5,7 @@ import type { BannedEntry, Bible } from "../bible.ts";
 import { buildNameMap } from "../bible.ts";
 import { type Assembled, type Ctx, extend } from "../assemble/assemble.ts";
 import { reviewMessages, rewriteTask, writeMessages } from "../assemble/recipes.ts";
-import type { RunOptions, Step } from "../kernel/module.ts";
+import { modules, type RunOptions, type Step } from "../kernel/module.ts";
 import type { Caller } from "../llm.ts";
 import { stripTags, type Stripped } from "../speech.ts";
 import type { Work } from "../store.ts";
@@ -310,6 +310,8 @@ function codeCheck(ctx: Ctx, contract: SceneContract, work: string, finish: "com
     const m = stripped.text.match(TIME_JUMP);
     if (m) findings.push({ id: newId("fd"), source: "code", rule: "time.jump", severity: "soft", quote: m[0], message: `계약에 없는 시간 도약: '${m[0]}'` });
   }
+  // 모듈이 끼운 검사
+  for (const m of modules()) for (const c of m.checks ?? []) findings.push(...c({ ctx, contract, stripped }));
   return { stripped, findings };
 }
 

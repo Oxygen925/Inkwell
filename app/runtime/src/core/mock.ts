@@ -1,7 +1,6 @@
 // 가짜 백엔드. 과업 줄("과업: write" 등)을 보고 정해진 응답을 돌려준다. 테스트와 구조 확인용.
 
 import type { BackendCapabilities, GenerateRequest, LLMBackend, ModelInfo, StreamEvent } from "../llm/types.ts";
-import { mockDraftReply, mockRedoReply } from "../modules/plot/mock-draft.ts";
 
 export const MOCK_SCENE = `새벽 다섯 시, 갈매기섬 등대의 회전등이 꺼졌다. 한서윤은 아버지의 일지를 품에 안고 계단을 내려왔다. 심장이 쿵쾅거렸다.
 
@@ -21,13 +20,19 @@ const MOCK_DELAY_MS = Number(process.env.HARNESS_MOCK_DELAY ?? 0);
 /** 테스트가 과업별 응답을 바꿔 끼운다 */
 export const mockScript: Partial<Record<string, (req: GenerateRequest) => string>> = {};
 
+/** 모듈이 끼우는 응답. 자기 과업이면 응답을 내고, 아니면 undefined를 낸다 */
+export type MockResponder = (task: string, req: GenerateRequest) => string | undefined;
+export const mockResponders: MockResponder[] = [];
+
 const lastContent = (req: GenerateRequest) => req.messages[req.messages.length - 1]?.content ?? "";
 
 function reply(task: string, req: GenerateRequest): string {
   const scripted = mockScript[task];
   if (scripted) return scripted(req);
-  if (task === "draft_redo") return mockRedoReply(lastContent(req));
-  if (task.startsWith("draft_")) return mockDraftReply(task) ?? "";
+  for (const r of mockResponders) {
+    const text = r(task, req);
+    if (text !== undefined) return text;
+  }
   switch (task) {
     case "plan":
       return JSON.stringify({

@@ -4,6 +4,8 @@
 import { type BlockProvider, type Ctx, defineRecipe, provideBlock } from "../assemble/assemble.ts";
 import type { Bible } from "../bible.ts";
 import type { Caller } from "../llm.ts";
+import { type MockResponder, mockResponders } from "../mock.ts";
+import type { Stripped } from "../speech.ts";
 import type { Work } from "../store.ts";
 import type { Finding, GateKind, Id, Node, NodeId, RoleModel, RunRecord, SceneContract, StepRecord, TraceEvent } from "../types.ts";
 import { provideState, type StateApi, type StateView } from "./state.ts";
@@ -21,7 +23,14 @@ export interface HarnessModule {
   hooks?: LoopHooks;
   /** 장면 계약을 만드는 기획자 (한 모듈만) */
   planner?: Planner;
+  /** 코어의 코드 검사 뒤에 더 도는 검사 */
+  checks?: ExtraCheck[];
+  /** mock 백엔드의 응답 (이 모듈의 과업만) */
+  mock?: MockResponder;
 }
+
+/** 모듈이 더하는 코드 검사. 표식을 뗀 본문과 계약을 받아 검출을 낸다. 등급도 모듈이 정한다 */
+export type ExtraCheck = (input: { ctx: Ctx; contract: SceneContract; stripped: Stripped }) => Finding[];
 
 /** 루프가 단계에 건네는 것 */
 export interface LoopCtx {
@@ -70,6 +79,7 @@ export function install(m: HarnessModule): void {
   if (m.state) provideState(m.state, m.id);
   for (const [recipe, order] of Object.entries(m.recipes ?? {})) defineRecipe(recipe, order);
   for (const b of m.blocks ?? []) provideBlock(b.recipe, b.id, b.provide, m.id);
+  if (m.mock) mockResponders.push(m.mock);
   installed.set(m.id, m);
 }
 

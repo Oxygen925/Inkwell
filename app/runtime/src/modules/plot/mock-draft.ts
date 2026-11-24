@@ -3,6 +3,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { MockResponder } from "../../core/mock.ts";
 import type { DraftContent } from "./draft.ts";
 
 const FIXTURE = resolve(import.meta.dir, "../../../test/fixtures/haemudo-draft.json");
@@ -129,3 +130,10 @@ export function mockRedoReply(content: string): string {
   });
   return JSON.stringify({ items });
 }
+
+/** mock 백엔드에 끼우는 응답: 초안 과업(draft_*)만 맡는다 */
+export const mockDraft: MockResponder = (task, req) => {
+  if (task === "draft_redo") return mockRedoReply(req.messages[req.messages.length - 1]?.content ?? "");
+  if (task.startsWith("draft_")) return mockDraftReply(task) ?? "";
+  return undefined;
+};
