@@ -1,14 +1,17 @@
 // 코어가 맡는 과업의 조립: 집필 계열(write, continue, regenerate), 검수(review), 문단 재작성(rewrite).
 // 기획, 추출, 요약의 조립은 그 일을 맡은 모듈에 있다.
 
-import { clockBlock, mentionBlock, sceneFacts } from "../../modules/memory/facts.ts";
-import { reinforceBlock } from "../../modules/memory/reinforce.ts";
-import { summaryZone } from "../../modules/memory/summary.ts";
-import { threadBlock } from "../../modules/plot/threads.ts";
 import { styleGuides } from "../style/engine.ts";
 import { WRITING_RULES } from "../style/rules-prose.ts";
 import type { Fact, Id, SceneContract } from "../types.ts";
-import { addressBlock, type Assembled, assemble, type Block, contractBlock, type Ctx, factLine, fitLines, history, staticBlock } from "./assemble.ts";
+import { addressBlock, type Assembled, assemble, type Block, compose, contractBlock, type Ctx, defineRecipe, factLine, history, staticBlock } from "./assemble.ts";
+
+/**
+ * 집필의 블록 순서. 코어가 만드는 블록과 모듈이 끼우는 블록의 자리를 함께 정한다.
+ * 모듈이 끼우는 자리: summaries, scene-facts, mentions, clock, reinforce(장기 기억), threads(플롯)
+ */
+const WRITE_ORDER = ["static", "summaries", "history", "scene-facts", "mentions", "clock", "threads", "address", "reinforce", "guides", "contract", "original", "avoid", "task"];
+defineRecipe("write", WRITE_ORDER);
 
 const TAG_RULE = `대사(큰따옴표)마다 여는 따옴표 바로 앞에 화자 표식을 붙인다. 형식은 [[화자>청자]]이다.
 - 이름은 출연진에 적힌 이름을 그대로 쓴다. 청자가 여럿이면 쉼표로 잇고, 모두에게 하는 말이면 '모두', 혼잣말이면 '혼잣말'이라고 쓴다.
@@ -20,10 +23,6 @@ const TAG_RULE = `대사(큰따옴표)마다 여는 따옴표 바로 앞에 화�
 /** 집필 계열의 공통 메시지 (write, continue, regenerate, rewrite) */
 export function writeMessages(ctx: Ctx, contract: SceneContract, opts: { avoid?: string[]; factor?: number } = {}): Assembled {
   const hist = history(ctx);
-  const sum = summaryZone(ctx, hist.node?.id, { persist: true });
-  const sf = sceneFacts(ctx, contract, hist.node?.id);
-  const mb = mentionBlock(ctx, contract);
-  const rb = reinforceBlock(ctx, contract.cast);
   const guides = styleGuides(ctx);
   // 첫 장면은 독자가 이 세계와 인물을 처음 만나는 자리다. 설명을 줄이라는 기본 원칙에 밀려 도입이 빠지지 않게 범위를 정해 준다 (2026-11-20)
   const where = hist.text
@@ -32,28 +31,21 @@ export function writeMessages(ctx: Ctx, contract: SceneContract, opts: { avoid?:
   const task = ctx.original
     ? `장면 계약대로, 아래 '원래 장면'과 같은 자리에서 같은 사건을 다른 버전으로 쓴다. 원래 장면의 문장을 옮기지 않는다. 원래 장면 뒤에 일어날 일은 쓰지 않는다. ${where}`
     : `장면 계약대로 다음 장면 하나를 소설 본문으로 쓴다. ${where}`;
-  const factLines = sf.facts.map((f) => `- ${factLine(ctx.view, f)}`);
-  const sumLines = sum.text ? sum.text.split("\n").slice(1) : [];
-  const blocks: Block[] = [
+  const own: Block[] = [
     { id: "static", zone: "static", role: "system", priority: 10, required: true, text: staticBlock(ctx) },
-    { id: "summaries", zone: "slow", role: "user", priority: 3, text: sum.text, fit: fitLines("# 지난 이야기", sumLines) },
     { id: "history", zone: "history", role: "user", priority: 8, text: hist.text ? `# 직전 장면\n${hist.text}` : "", fit: (max) => ({ text: `# 직전 장면\n…${hist.text.slice(-(max - 12))}`, dropped: 0 }) },
-    { id: "scene-facts", zone: "volatile", role: "user", priority: 6, text: factLines.length ? `# 이 장면에 필요한 사실\n${factLines.join("\n")}` : "", fit: fitLines("# 이 장면에 필요한 사실", factLines, true) },
-    { id: "mentions", zone: "volatile", role: "user", priority: 5, text: mb.text },
-    { id: "clock", zone: "volatile", role: "user", priority: 4, text: clockBlock(ctx) },
-    { id: "threads", zone: "volatile", role: "user", priority: 4, text: threadBlock(ctx, contract.threads?.move ?? []) },
     { id: "address", zone: "volatile", role: "user", priority: 8, text: addressBlock(ctx, contract.cast) },
-    { id: "reinforce", zone: "volatile", role: "user", priority: 7, text: rb.text },
     { id: "guides", zone: "volatile", role: "user", priority: 2, text: guides.length ? `# 문체 교정 지침\n${guides.map((g) => `- ${g}`).join("\n")}` : "" },
     { id: "contract", zone: "volatile", role: "user", priority: 10, required: true, text: contractBlock(ctx, contract) },
     { id: "original", zone: "volatile", role: "user", priority: 10, required: true, text: ctx.original ? `# 원래 장면 (같은 자리를 다시 쓴다)\n${ctx.original}` : "" },
     { id: "avoid", zone: "volatile", role: "user", priority: 10, required: true, text: opts.avoid?.length ? `# 피해야 할 것 (앞선 시도에서 나온 문제)\n${opts.avoid.map((a) => `- ${a}`).join("\n")}` : "" },
     { id: "task", zone: "volatile", role: "user", priority: 10, required: true, text: `# 과업\n과업: write\n${task} 제목, 설명, 메모 없이 본문만 쓴다.\n${TAG_RULE}\n\n${WRITING_RULES}` },
   ];
+  // 모듈이 끼운 블록이 WRITE_ORDER의 자리에 들어간다. 블록에 실린 사실은 검수가 그대로 받는다
+  const { blocks, facts, warnings } = compose("write", own, { ctx, contract, window: hist.node });
   const { messages, assembly } = assemble(ctx, blocks, ctx.work.config.budget.outputWrite, opts.factor ?? 1, {
-    warnings: sum.warnings, window: hist.node?.id, stateAt: ctx.path[ctx.path.length - 1]?.id,
+    warnings, window: hist.node?.id, stateAt: ctx.path[ctx.path.length - 1]?.id,
   });
-  const facts = [...sf.facts, ...mb.facts.filter((f) => !sf.facts.some((x) => x.id === f.id))];
   const meta = assembly.blocks.map((b) => ({ block: b.id, chars: b.tokens, dropped: b.dropped }));
   return {
     messages, refs: {}, meta, facts, assembly,

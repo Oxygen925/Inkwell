@@ -227,3 +227,77 @@ export function extend(base: Assembled, tail: Assembled["messages"]): Assembled 
     reassemble: base.reassemble ? (f) => extend(base.reassemble!(f), tail) : undefined,
   };
 }
+
+// ────────────────────────────────────────── 모듈이 끼우는 블록
+
+/** 블록을 내줄 때 받는 것 */
+export interface BlockRequest {
+  ctx: Ctx;
+  /** 이 장면의 계약 (집필 계열에서만 있다) */
+  contract?: SceneContract;
+  /** 원문 창에 실린 직전 장면. 본문이 그대로 보이므로 이 장면의 요약과 사실은 겹치지 않게 뺀다 */
+  window?: Node;
+}
+
+/** 모듈이 내준 블록. id와 자리는 과업의 표가 정한다 */
+export interface Provided extends Omit<Block, "id"> {
+  /** 블록에 실은 사실. 집필에 실은 사실은 검수가 그대로 받는다 */
+  facts?: Fact[];
+  /** 조립 기록에 남길 경고 */
+  warnings?: string[];
+}
+
+export type BlockProvider = (req: BlockRequest) => Provided | undefined;
+
+/** 과업 → 블록 id의 순서. 과업의 주인이 정한다. 예산을 넘겨 줄일 때 같은 우선순위는 이 순서로 줄인다 */
+const tables = new Map<string, string[]>();
+/** "과업/블록 id" → 내주는 함수 */
+const providers = new Map<string, { by: string; provide: BlockProvider }>();
+
+export function defineRecipe(recipe: string, order: string[]): void {
+  if (tables.has(recipe) && tables.get(recipe)!.join() !== order.join()) throw new Error(`과업 ${recipe}의 블록 순서가 두 번 정해졌습니다`);
+  tables.set(recipe, order);
+}
+
+/** 과업의 한 자리에 블록을 끼운다. 한 자리에는 하나만 끼울 수 있다 */
+export function provideBlock(recipe: string, id: string, provide: BlockProvider, by: string): void {
+  const key = `${recipe}/${id}`;
+  const prev = providers.get(key);
+  if (prev && prev.provide !== provide) throw new Error(`블록 ${key}는 ${prev.by}가 이미 끼웠습니다 (${by}가 다시 끼우려 했습니다)`);
+  providers.set(key, { by, provide });
+}
+
+/**
+ * 과업의 주인이 만든 블록(own)과 모듈이 끼운 블록을 표의 순서대로 합친다.
+ * 표에 없는 id는 오류다 (끼울 자리가 없는 블록이 말없이 빠지지 않게). omit에 든 자리는 이번에는 비워 둔다
+ */
+export function compose(recipe: string, own: Block[], req: BlockRequest, omit: string[] = []): { blocks: Block[]; facts: Fact[]; warnings: string[] } {
+  const order = tables.get(recipe);
+  if (!order) throw new Error(`과업 ${recipe}의 블록 순서가 정해져 있지 않습니다`);
+  const mine = new Map(own.map((b) => [b.id, b]));
+  for (const id of mine.keys()) if (!order.includes(id)) throw new Error(`과업 ${recipe}의 표에 블록 ${id}의 자리가 없습니다`);
+  for (const [key, p] of providers) {
+    const [r, id] = key.split("/") as [string, string];
+    if (r !== recipe) continue;
+    if (!order.includes(id)) throw new Error(`과업 ${recipe}의 표에 ${p.by}가 끼운 블록 ${id}의 자리가 없습니다`);
+    if (mine.has(id)) throw new Error(`블록 ${key}는 과업의 주인이 직접 만듭니다 (${p.by}가 끼울 수 없습니다)`);
+  }
+  const blocks: Block[] = [];
+  const facts: Fact[] = [];
+  const warnings: string[] = [];
+  for (const id of order) {
+    const b = mine.get(id);
+    if (b) {
+      blocks.push(b);
+      continue;
+    }
+    if (omit.includes(id)) continue;
+    const got = providers.get(`${recipe}/${id}`)?.provide(req);
+    if (!got) continue;
+    const { facts: f, warnings: w, ...block } = got;
+    blocks.push({ id, ...block });
+    for (const x of f ?? []) if (!facts.some((y) => y.id === x.id)) facts.push(x);
+    warnings.push(...(w ?? []));
+  }
+  return { blocks, facts, warnings };
+}

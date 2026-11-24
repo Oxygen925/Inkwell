@@ -1,15 +1,13 @@
 // 기획 (3부 4절). 다음 장면의 자리를 정하고, 계약을 받아 검증한다. 아웃라인은 지금 장까지만 싣는다.
 
-import { type Assembled, assemble, type Block, type Ctx, factLine, fitLines, history, inStatic, staticBlock } from "../../core/assemble/assemble.ts";
+import { type Assembled, assemble, type Block, compose, type Ctx, history, staticBlock } from "../../core/assemble/assemble.ts";
 import { buildNameMap } from "../../core/bible.ts";
 import type { RunOptions, Step } from "../../core/kernel/module.ts";
 import { type Caller, StopError } from "../../core/llm.ts";
 import type { Work } from "../../core/store.ts";
 import type { Id, Node, SceneContract, TimeRelation } from "../../core/types.ts";
 import { newId, nowIso, parseJsonObject } from "../../core/util.ts";
-import { clockBlock } from "../memory/facts.ts";
 import { clockOf, threadRefs } from "../../core/kernel/state.ts";
-import { summaryZone } from "../memory/summary.ts";
 import { threadBlock } from "./threads.ts";
 
 /**
@@ -40,31 +38,24 @@ export function outlineFor(outline: string, ending: string, chapter: string): st
   return [out.join("\n").replace(/\n{3,}/g, "\n\n").trim(), cur >= last && end ? end : ""].filter(Boolean).join("\n\n");
 }
 
+/**
+ * 기획의 블록 순서. 다른 모듈이 끼우는 자리: state, clock, summaries(장기 기억)
+ */
+export const PLAN_ORDER = ["static", "entities", "state", "threads", "clock", "summaries", "history", "outline", "original", "direction", "errors", "task"];
+
 /** 기획 (3부 4절). id 대신 이름으로 받아 코드가 되돌린다. 스레드는 번호(t3)로 지목한다 */
 export function planMessages(ctx: Ctx, opts: { direction?: string; chapter: string; index: number; errors?: string[]; mustClose?: boolean; factor?: number }): Assembled {
   const { view } = ctx;
   const ents = [...view.entities.values()];
   const hist = history(ctx);
-  const sum = summaryZone(ctx, hist.node?.id);
-  const lastPresence = hist.node ? view.presences.get(hist.node.id) : undefined;
-  const focus = new Set(lastPresence?.cast ?? ents.filter((e) => e.major).map((e) => e.id));
-  const per = ctx.work.config.budget.factsPerEntity;
-  const seen = new Map<Id, number>();
-  // static에 이미 실린 주요 인물 설정은 세지 않는다. 세면 특성이 자리를 다 써서 비밀과 상태가 잘린다
-  const facts = view.facts.filter((f) => focus.has(f.subject) && !inStatic(ctx, f) && (seen.set(f.subject, (seen.get(f.subject) ?? 0) + 1).get(f.subject)! <= per));
   const outline = outlineFor(ctx.work.outline(), ctx.work.ending(), opts.chapter);
   const rewrite = !!ctx.original;
   const refs: Record<string, Id> = {};
   for (const t of threadRefs(view)) refs[t.ref] = t.thread.id;
-  const factLines = facts.map((f) => `- ${factLine(view, f)}`);
-  const blocks: Block[] = [
+  const own: Block[] = [
     { id: "static", zone: "static", role: "system", priority: 10, required: true, text: staticBlock(ctx) },
     { id: "entities", zone: "volatile", role: "user", priority: 10, required: true, text: `# 등장할 수 있는 엔티티\n${ents.map((e) => `- ${e.name} (${e.kind}${e.aliases.length ? `, 별칭 ${e.aliases.join("/")}` : ""})`).join("\n")}` },
-    // 다시 쓰기에서는 현재 상태·줄기·아웃라인을 넣지 않는다. 원래 장면 뒤의 일로 끌려가기 때문이다
-    { id: "state", zone: "volatile", role: "user", priority: 5, text: facts.length && !rewrite ? `# 현재 상태 (일부)\n${factLines.join("\n")}` : "", fit: fitLines("# 현재 상태 (일부)", factLines, true) },
     { id: "threads", zone: "volatile", role: "user", priority: 6, text: rewrite ? "" : threadBlock(ctx) },
-    { id: "clock", zone: "volatile", role: "user", priority: 6, text: rewrite ? "" : clockBlock(ctx) },
-    { id: "summaries", zone: "slow", role: "user", priority: 3, text: sum.text },
     { id: "history", zone: "history", role: "user", priority: 8, text: hist.text ? `# 직전 장면\n${hist.text}` : "" },
     { id: "outline", zone: "volatile", role: "user", priority: 7, text: outline && !rewrite ? `# 아웃라인\n${outline}` : "" },
     { id: "original", zone: "volatile", role: "user", priority: 10, required: true, text: rewrite ? `# 원래 장면 (이 장면을 같은 자리에서 다시 쓴다)\n${ctx.original}` : "" },
@@ -95,7 +86,9 @@ ${rewrite
 - 이 장면은 이야기의 첫 장면이다. 사건에 들어가기 전에 시점 인물의 평소 처지와 장소, 이 이야기의 핵심 규칙 하나를 세우는 도입을 둔다. must의 첫 항목을 그 도입으로 적는다(예: '시점 인물이 평소 하던 일을 하며 이 세계에서 자신이 놓인 처지를 드러낸다').` : ""}`,
     },
   ];
-  const { messages, assembly } = assemble(ctx, blocks, ctx.work.config.budget.outputOther, opts.factor ?? 1, { warnings: sum.warnings, window: hist.node?.id });
+  // 다시 쓰기에서는 현재 상태·시점·줄기·아웃라인을 넣지 않는다. 원래 장면 뒤의 일로 끌려가기 때문이다
+  const { blocks, warnings } = compose("plan", own, { ctx, window: hist.node }, rewrite ? ["state", "clock"] : []);
+  const { messages, assembly } = assemble(ctx, blocks, ctx.work.config.budget.outputOther, opts.factor ?? 1, { warnings, window: hist.node?.id });
   return { messages, refs, meta: [], assembly, reassemble: (factor) => planMessages(ctx, { ...opts, factor: (opts.factor ?? 1) * factor }) };
 }
 
