@@ -9,7 +9,7 @@ import type { Ctx } from "./core/assemble/assemble.ts";
 import { summaryZone } from "./modules/memory/summary.ts";
 import { buildOps } from "./modules/memory/extract.ts";
 import { readRun, runScenes, updateCoefficient } from "./core/kernel/loop.ts";
-import { MOCK_SCENE, mockScript } from "./core/mock.ts";
+import { MOCK_SCENE, mockFinish, mockScript } from "./core/mock.ts";
 import { initWork } from "./core/sample.ts";
 import { stripTags } from "./core/speech.ts";
 import { computeState, knows, threadRefs } from "./core/kernel/state.ts";
@@ -143,7 +143,7 @@ describe("스레드와 이야기 시계", () => {
 
   test("계약에 없는 시간 도약은 soft로 잡는다", async () => {
     const { work, cleanup } = sampleWork();
-    mockScript.plan = () => JSON.stringify({ gist: "g", cast: ["한서윤"], pov: "한서윤", must: ["서윤이 등대에 간다"], time: { relation: "same" } });
+    mockScript.plan = () => JSON.stringify({ gist: "g", cast: ["한서윤"], pov: "한서윤", must: ["서윤이 등대에 간다"], scenario: ["서윤이 등대에 간다"], time: { relation: "same" } });
     mockScript.write = () => `${MOCK_SCENE}\n\n이튿날 아침, 서윤은 다시 포구로 나갔다.`;
     try {
       const r = await run(work);
@@ -324,6 +324,7 @@ describe("조립", () => {
     const { work, cleanup } = sampleWork();
     let n = 0;
     mockScript.write = () => "짧은 초안.";
+    mockFinish.write = () => "incomplete"; // 이어 쓰기는 응답이 잘렸을 때만 돈다
     mockScript.continue = () => {
       if (n++ === 0) throw new LLMError("context_length_exceeded", { backend: "mock", code: "context_length_exceeded", retryable: false });
       return MOCK_SCENE;
@@ -336,6 +337,7 @@ describe("조립", () => {
       expect(shrunk.messages.at(-1)!.content).toContain("과업: continue");
     } finally {
       delete mockScript.write;
+      delete mockFinish.write;
       delete mockScript.continue;
       cleanup();
     }
@@ -460,6 +462,75 @@ describe("게이트·재주입·피드백·보존", () => {
       expect(readRun(work, r1.id)?.pruned).toBe(true);
       expect(existsSync(work.p("runs", r1.id, "run.json"))).toBe(true);
     } finally {
+      cleanup();
+    }
+  });
+});
+
+describe("시나리오와 길이 (2026-11-24)", () => {
+  test("기획은 시나리오 없는 계약을 받지 않고 다시 받는다. 받은 단계는 계약과 집필·검수 지시에 실린다", async () => {
+    const { work, cleanup } = sampleWork();
+    // 첫 답만 시나리오가 없다. 두 번째부터는 mock의 기본 계약(시나리오 있음)
+    mockScript.plan = () => {
+      delete mockScript.plan;
+      return JSON.stringify({ gist: "g", cast: ["한서윤"], pov: "한서윤", must: ["서윤이 등대에 간다"] });
+    };
+    try {
+      const r = await run(work);
+      expect(r.status).toBe("done");
+      const calls = callsOf(work, r.id);
+      const plans = calls.filter((c) => c.recipe === "plan");
+      expect(plans).toHaveLength(2);
+      expect(plans[1]!.messages.at(-1)!.content).toContain("scenario가 비었다");
+      const contract = work.contracts().pop()!;
+      expect(contract.scenario!.map((s) => s.id)).toEqual(["s1", "s2", "s3", "s4", "s5"]);
+      expect(contract.length).toEqual({ target: 1500, max: 2500 });
+      const write = calls.find((c) => c.recipe === "write")!.messages.at(-1)!.content;
+      expect(write).toContain("시나리오 (이 순서로 일어난다):\n1. [s1] ");
+      expect(write).toContain("계약의 시나리오 단계를 순서대로 빠짐없이");
+      expect(write).toContain("길이: 목표 1500자, 최대 2500자");
+      expect(calls.find((c) => c.recipe === "review")!.messages.at(-1)!.content).toContain(`"scenario": [{"id": "s1"`);
+    } finally {
+      delete mockScript.plan;
+      cleanup();
+    }
+  });
+
+  test("짧게 끝난 초안은 이어 쓰지 않고, 짧다는 검출도 내지 않는다", async () => {
+    const { work, cleanup } = sampleWork();
+    mockScript.write = () => `[[강도현>한서윤]] "7번 부표는 섬 북쪽 암초 근처야."`;
+    try {
+      const r = await run(work);
+      expect(r.status).toBe("done");
+      expect(callsOf(work, r.id).map((c) => c.recipe)).not.toContain("continue");
+      expect(readFileSync(work.p("runs", r.id, "outputs.jsonl"), "utf8")).not.toContain("form.length");
+    } finally {
+      delete mockScript.write;
+      cleanup();
+    }
+  });
+
+  test("검수가 빠졌다고 한 시나리오 단계는 soft로 적고 수리하지 않는다", async () => {
+    const { work, cleanup } = sampleWork();
+    mockScript.review = () =>
+      JSON.stringify({
+        must: [{ id: "m1", status: "done", quote: "7번 부표는 섬 북쪽 암초 근처야" }],
+        scenario: [{ id: "s1", status: "done" }, { id: "s2", status: "missing" }, { id: "s9", status: "missing" }],
+        findings: [],
+      });
+    try {
+      const r = await run(work);
+      expect(r.status).toBe("done");
+      const recipes = callsOf(work, r.id).map((c) => c.recipe);
+      expect(recipes).not.toContain("rewrite");
+      expect(recipes).not.toContain("regenerate");
+      const found = readFileSync(work.p("runs", r.id, "outputs.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { findings?: { rule: string; severity: string; basis?: { contract?: string[] } }[] })
+        .flatMap((o) => o.findings ?? []).filter((f) => f.rule === "contract.scenario");
+      // 계약에 없는 단계(s9)는 버린다
+      expect(found.map((f) => [f.severity, f.basis?.contract?.[0]])).toEqual([["soft", "s2"]]);
+      expect(work.marks().filter((m) => m.kind === "flagged")).toHaveLength(0);
+    } finally {
+      delete mockScript.review;
       cleanup();
     }
   });

@@ -65,7 +65,7 @@ export function planMessages(ctx: Ctx, opts: { direction?: string; chapter: stri
       id: "task", zone: "volatile", role: "user", priority: 10, required: true, text: `# 과업
 과업: plan
 ${rewrite
-  ? `위 '원래 장면'을 같은 자리에서 다시 쓰기 위한 계약을 JSON 하나로만 낸다. gist와 must는 원래 장면에서 실제로 일어난 핵심 사건으로 채운다. 원래 장면 뒤에 일어날 일은 넣지 않는다.`
+  ? `위 '원래 장면'을 같은 자리에서 다시 쓰기 위한 계약을 JSON 하나로만 낸다. gist와 must는 원래 장면에서 실제로 일어난 핵심 사건으로, scenario는 원래 장면이 실제로 흘러간 순서로 채운다. 원래 장면 뒤에 일어날 일은 넣지 않는다.`
   : `다음 장면의 계약을 JSON 하나로만 낸다. 지금은 ${opts.chapter}의 ${opts.index}번째 장면이다.`}
 {
   "gist": "장면의 요지 한두 문장",
@@ -77,13 +77,17 @@ ${rewrite
   "threads": ["이 장면에서 움직일 열린 줄기 번호(t1). 없으면 빈 배열"],
   "time": {"relation": "same|later|earlier (직전 장면 대비)", "label": "later·earlier면 시점 표지(예: 다음 날 아침), 아니면 null"},
   "must": ["반드시 일어날 일. 1~3개"],
+  "scenario": ["이 장면에서 처음부터 끝까지 순서대로 일어날 일. 5~8개. 단계마다 누가 무엇을 하고 무엇이 드러나거나 달라지는지 한 문장으로 적는다"],
   "mustNot": ["일어나면 안 되는 일을 긍정문으로. 예: '두 사람이 서로의 정체를 알게 된다'. 아직 밝혀지면 안 되는 것, 시점 인물이 모르는 것"],
   "closesChapter": false
 }
 - mustNot에는 '~하지 않는다' 같은 부정문을 쓰지 않는다. 일어나면 안 되는 사건 자체를 적는다.
+- scenario는 이 장면의 시나리오다. 집필은 이 단계를 순서대로 본문으로 옮기고, 여기에 없는 큰 사건을 더하지 않는다. 그러니 장면이 시작하는 상황에서 맺는 지점까지 빠진 고리 없이 적는다. 첫 단계는 장면이 어디서 어떤 상황으로 시작하는지, 마지막 단계는 장면이 어디서 끝나는지다.
+- must의 일은 모두 scenario의 어느 단계에 들어 있어야 한다. mustNot의 일은 어느 단계에도 넣지 않는다.
+- scenario의 단계에는 사건과 행동, 드러나는 정보, 인물의 태도 변화를 적는다. 대사는 요지만 적고(예: '상대의 부탁을 돌려서 거절한다') 대사 문장을 지어 쓰지 않는다. 묘사나 문체도 적지 않는다.
 - closesChapter는 이 장면으로 챕터가 끝나면 true다.${opts.mustClose ? "\n- 이 챕터는 장면 수 상한에 닿았다. 이 장면으로 챕터를 마무리한다 (closesChapter: true)." : ""}${rewrite ? "" : `
 - 한 챕터는 장면 여러 개(많아야 ${ctx.work.config.chapterMaxScenes}개)로 나눠 쓴다. 이 장면에는 아웃라인의 지금 챕터에서 아직 일어나지 않은 다음 항목 하나만 담고(짧은 항목이면 둘까지), 그 뒤 항목은 다음 장면에 남긴다. 남긴 항목이 이 장면에서 일어나지 않게 mustNot에 적는다. 챕터의 마지막 항목을 담은 장면에서만 closesChapter를 true로 한다.`}${!rewrite && !hist.text ? `
-- 이 장면은 이야기의 첫 장면이다. 사건에 들어가기 전에 시점 인물의 평소 처지와 장소, 이 이야기의 핵심 규칙 하나를 세우는 도입을 둔다. must의 첫 항목을 그 도입으로 적는다(예: '시점 인물이 평소 하던 일을 하며 이 세계에서 자신이 놓인 처지를 드러낸다').` : ""}`,
+- 이 장면은 이야기의 첫 장면이다. 사건에 들어가기 전에 시점 인물의 평소 처지와 장소, 이 이야기의 핵심 규칙 하나를 세우는 도입을 둔다. must의 첫 항목과 scenario의 첫 단계를 그 도입으로 적는다(예: '시점 인물이 평소 하던 일을 하며 이 세계에서 자신이 놓인 처지를 드러낸다').` : ""}`,
     },
   ];
   // 다시 쓰기에서는 현재 상태·시점·줄기·아웃라인을 넣지 않는다. 원래 장면 뒤의 일로 끌려가기 때문이다
@@ -117,7 +121,7 @@ export async function plan(
     calls.push(r.callId);
     const raw = parseJsonObject<{
       gist?: string; cast?: string[]; pov?: string; location?: string | null; introduces?: string[]; mentions?: string[];
-      must?: string[]; mustNot?: string[]; closesChapter?: boolean; threads?: unknown; time?: { relation?: string; label?: string | null };
+      must?: string[]; mustNot?: string[]; scenario?: unknown; closesChapter?: boolean; threads?: unknown; time?: { relation?: string; label?: string | null };
     }>(r.text);
     errors = [];
     if (!raw) {
@@ -160,6 +164,9 @@ export async function plan(
       time = { relation: rel as TimeRelation, label: raw.time?.label?.trim() || undefined, asOf: clockOf(ctx.view, ctx.path).moment.id };
     } else if (raw.time) opts.log(`  시간 관계 '${String(rel)}'를 읽지 못해 계약에서 뺐습니다`);
     if (!raw.must?.length) errors.push("must가 비었다");
+    // 시나리오: 글이 아닌 것과 빈 줄은 버린다. 하나도 없으면 다시 받는다 (집필이 이 순서로 쓴다)
+    const scenario = (Array.isArray(raw.scenario) ? raw.scenario : []).filter((x): x is string => typeof x === "string" && !!x.trim()).map((x) => x.trim());
+    if (!scenario.length) errors.push("scenario가 비었다. 장면에서 순서대로 일어날 일을 단계로 적는다");
     if (!raw.gist) errors.push("gist가 비었다");
     if (errors.length) {
       opts.log(`  계약 검증 실패: ${errors.join("; ")}`);
@@ -180,7 +187,8 @@ export async function plan(
       introduces,
       must: raw.must!.map((text, i) => ({ id: `m${i + 1}`, text })),
       mustNot: (raw.mustNot ?? []).map((text, i) => ({ id: `n${i + 1}`, text })),
-      length: slot.length,
+      scenario: scenario.map((text, i) => ({ id: `s${i + 1}`, text })),
+      length: { target: slot.length.target, max: slot.length.max },
     };
     step({ stage: "plan", unit: contract.id, status: "done", output: contract.id, calls, started });
     return contract;

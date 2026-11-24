@@ -87,7 +87,7 @@ export interface WorkConfig {
 	mode: 'novel';
 	title: string;
 	models: Record<'plan' | 'write' | 'review' | 'extract' | 'summarize', RoleModel> & Partial<Record<'draft', RoleModel>>;
-	length: { min: number; target: number; max: number };
+	length: { target: number; max: number };
 	limits: { continueMax: number; repairCalls: number; maxCalls: number; hardStreak: number };
 	statusAttrs: string[];
 	style: { enabled: boolean; window: number; offAfter: number; threshold: number; maxGuides: number };
@@ -131,6 +131,7 @@ export interface Gate {
 		introduces: string[];
 		must: { id: string; text: string }[];
 		mustNot: { id: string; text: string }[];
+		scenario?: { id: string; text: string }[];
 		closesChapter?: boolean;
 	};
 }

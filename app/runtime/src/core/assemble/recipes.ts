@@ -31,6 +31,10 @@ export function writeMessages(ctx: Ctx, contract: SceneContract, opts: { avoid?:
   const task = ctx.original
     ? `장면 계약대로, 아래 '원래 장면'과 같은 자리에서 같은 사건을 다른 버전으로 쓴다. 원래 장면의 문장을 옮기지 않는다. 원래 장면 뒤에 일어날 일은 쓰지 않는다. ${where}`
     : `장면 계약대로 다음 장면 하나를 소설 본문으로 쓴다. ${where}`;
+  // 시나리오가 있는 계약은 그 순서로 쓴다. 분량은 시나리오가 정하고, 짧다고 이어 쓰지 않는다 (2026-11-24 사용자 결정)
+  const flow = contract.scenario?.length
+    ? " 계약의 시나리오 단계를 순서대로 빠짐없이 본문으로 옮기고, 마지막 단계에서 장면을 맺는다. 시나리오에 없는 큰 사건을 더하지 않는다. 단계의 문장을 본문에 그대로 옮기지 않고, 단계마다 분량을 똑같이 나누지도 않는다. 분량을 채우려고 같은 상황을 늘이지 않는다."
+    : "";
   const own: Block[] = [
     { id: "static", zone: "static", role: "system", priority: 10, required: true, text: staticBlock(ctx) },
     { id: "history", zone: "history", role: "user", priority: 8, text: hist.text ? `# 직전 장면\n${hist.text}` : "", fit: (max) => ({ text: `# 직전 장면\n…${hist.text.slice(-(max - 12))}`, dropped: 0 }) },
@@ -39,7 +43,7 @@ export function writeMessages(ctx: Ctx, contract: SceneContract, opts: { avoid?:
     { id: "contract", zone: "volatile", role: "user", priority: 10, required: true, text: contractBlock(ctx, contract) },
     { id: "original", zone: "volatile", role: "user", priority: 10, required: true, text: ctx.original ? `# 원래 장면 (같은 자리를 다시 쓴다)\n${ctx.original}` : "" },
     { id: "avoid", zone: "volatile", role: "user", priority: 10, required: true, text: opts.avoid?.length ? `# 피해야 할 것 (앞선 시도에서 나온 문제)\n${opts.avoid.map((a) => `- ${a}`).join("\n")}` : "" },
-    { id: "task", zone: "volatile", role: "user", priority: 10, required: true, text: `# 과업\n과업: write\n${task} 제목, 설명, 메모 없이 본문만 쓴다.\n${TAG_RULE}\n\n${WRITING_RULES}` },
+    { id: "task", zone: "volatile", role: "user", priority: 10, required: true, text: `# 과업\n과업: write\n${task}${flow} 제목, 설명, 메모 없이 본문만 쓴다.\n${TAG_RULE}\n\n${WRITING_RULES}` },
   ];
   // 모듈이 끼운 블록이 WRITE_ORDER의 자리에 들어간다. 블록에 실린 사실은 검수가 그대로 받는다
   const { blocks, facts, warnings } = compose("write", own, { ctx, contract, window: hist.node });
@@ -87,7 +91,8 @@ export function reviewMessages(ctx: Ctx, contract: SceneContract, facts: Fact[],
 초안을 위 사실 목록, 세계 규칙, 호칭·말투, 인물 말투 기준, 장면 계약과 대조한다. 서술 문체는 style.tell 말고는 판정하지 않는다.
 JSON 하나로만 낸다.
 {
-  "must": [{"id": "m1", "status": "done 또는 missing", "quote": "done이면 그 일이 일어난 초안의 문장 그대로"}],
+  "must": [{"id": "m1", "status": "done 또는 missing", "quote": "done이면 그 일이 일어난 초안의 문장 그대로"}],${contract.scenario?.length ? `
+  "scenario": [{"id": "s1", "status": "done 또는 missing"}],` : ""}
   "findings": [{"rule": "fact.contradiction | world.rule | contract.mustnot | voice.register | voice.address | voice.drift | scene.continuity | style.tell", "quote": "문제가 된 초안의 문장 그대로", "basis": ["f3", "w1", "n1", "a1" 중 근거 번호"], "entity": "voice.drift면 그 인물 이름", "against": "scene.continuity면 어긋나는 초안의 다른 문장 그대로", "type": "style.tell이면 강조, 정보, 설명 중 하나", "message": "무엇이 어긋났는지 한 문장"}]
 }
 - style.tell은 서술이 독자에게 맡길 것을 대신 해 줄 때 낸다. 설명: 인물의 말이나 행동, 단서의 뜻을 화자가 풀어 짚는 문장. 강조: 이미 보여 준 것을 다시 세워 힘주는 문장(같은 단서나 숫자를 되풀이, 한 줄 문단으로 의미를 세움). 정보: 장면에 필요 없는 정보를 늘어놓거나 같은 배경 묘사를 장면 안에서 되풀이하는 문장. 근거 번호 없이 type을 적는다. 뚜렷한 것만, type마다 가장 두드러진 하나씩만 낸다.
@@ -96,7 +101,8 @@ JSON 하나로만 낸다.
 - scene.continuity는 너그럽게 읽지 않는다. '그럴 수도 있다'고 메워 읽어야 이어지는 비약이라면, 독자가 멈칫할 곳으로 보고 낸다. 바뀐 이유나 과정이 본문에 한 문장이라도 나와 있으면 내지 않는다.
 - scene.continuity의 quote에는 어긋남이 처음 드러나는 문장을 옮긴다. 빠진 과정이 있으면 그 과정이 있어야 했는데 없이 넘어간 첫 문장이다(예: 걷던 인물이 차에 탔다는 말 없이 처음 차 안에 있는 문장). 그 뒤에 이어지는 문장이 아니다. against에는 그와 맞지 않는 앞의 상황을 정한 문장을 옮긴다. 근거 번호 대신 against를 적는다.
 - quote와 against는 초안에서 글자 그대로 옮긴다. 화자 표식은 빼고 옮긴다.
-- 근거 번호가 없는 지적은 내지 않는다(voice.drift, scene.continuity, style.tell 제외). 문제가 없으면 findings를 빈 배열로 낸다.`,
+- 근거 번호가 없는 지적은 내지 않는다(voice.drift, scene.continuity, style.tell 제외). 문제가 없으면 findings를 빈 배열로 낸다.${contract.scenario?.length ? `
+- scenario에는 장면 계약의 시나리오 단계(s1, s2…)마다 그 일이 초안에 나왔는지 적는다. 순서나 표현이 조금 달라도 그 일이 일어났으면 done이고, 초안 어디에도 없으면 missing이다.` : ""}`,
   ]
     .filter(Boolean)
     .join("\n\n");

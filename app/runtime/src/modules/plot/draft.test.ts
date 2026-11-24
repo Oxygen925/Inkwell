@@ -76,7 +76,7 @@ describe("초안을 bible로 바꾸기", () => {
       const prompt = (pov: string) => {
         const contract: SceneContract = {
           id: "sc_t", chapter: "ch1", index: 1, gist: "선착장에서 만난다", cast: ["ent_yunha", "ent_dohyun", "ent_okseon"], pov,
-          introduces: [], must: [{ id: "m1", text: "만난다" }], mustNot: [], length: { min: 1000, target: 1500, max: 2500 },
+          introduces: [], must: [{ id: "m1", text: "만난다" }], mustNot: [], length: { target: 1500, max: 2500 },
         };
         return writeMessages(ctx, contract).messages.map((m) => m.content).join("\n");
       };

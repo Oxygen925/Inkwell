@@ -193,8 +193,8 @@ export function runChecks(input: CheckInput): Finding[] {
   // 길이
   if (input.contract) {
     const n = text.replace(/\s/g, "").length;
-    const { min, max } = input.contract.length;
-    if (n < min) raws.push({ rule: "form.length", sub: "짧음", message: `${n}자. 최소 ${min}자` });
+    // 최소 길이는 없앴다 (2026-11-24 사용자 결정). 길이는 시나리오가 정하고, 넘친 것만 적는다
+    const { max } = input.contract.length;
     if (n > max) raws.push({ rule: "form.length", sub: "김", message: `${n}자. 최대 ${max}자` });
   }
 
@@ -234,6 +234,7 @@ async function review(ctx: Ctx, caller: Caller, contract: SceneContract, facts: 
   const r = await caller.call("review", "review", asm);
   const raw = parseJsonObject<{
     must?: { id?: string; status?: string; quote?: string }[];
+    scenario?: { id?: string; status?: string }[];
     findings?: { rule?: string; quote?: string; basis?: string[]; message?: string; entity?: string; against?: string; type?: string }[];
   }>(r.text);
   const out: Finding[] = [];
@@ -283,6 +284,12 @@ async function review(ctx: Ctx, caller: Caller, contract: SceneContract, facts: 
     if (m.status !== "missing" || !contract.must.some((x) => x.id === m.id)) continue;
     const text = contract.must.find((x) => x.id === m.id)!.text;
     out.push({ id: newId("fd"), source: "llm", rule: "contract.must", severity: "hard", basis: { contract: [m.id!] }, message: `반드시 일어날 일이 일어나지 않았다: ${text}` });
+  }
+  // 시나리오 단계: 빠졌다고 명시한 것만 soft로 적는다. 수리하지 않는다 (2026-11-24 사용자 결정)
+  for (const st of raw.scenario ?? []) {
+    const step = st.status === "missing" ? contract.scenario?.find((x) => x.id === st.id) : undefined;
+    if (!step) continue;
+    out.push({ id: newId("fd"), source: "llm", rule: "contract.scenario", severity: "soft", basis: { contract: [step.id] }, message: `시나리오 단계가 본문에 없다: ${step.text}` });
   }
   return { findings: out, callId: r.callId, ok: true, dropped };
 }

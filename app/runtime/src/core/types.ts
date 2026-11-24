@@ -218,7 +218,10 @@ export interface SceneContract {
   introduces: string[];
   must: Requirement[];
   mustNot: Requirement[];
-  length: { min: number; target: number; max: number };
+  /** 장면의 시나리오: 처음부터 끝까지 순서대로 일어날 일 (s1, s2…). 집필이 이 순서로 쓰고, 검수는 빠진 단계를 soft로 적는다. 2026-11-24 전의 계약에는 없다 */
+  scenario?: Requirement[];
+  /** 최소 길이는 없앴다 (2026-11-24 사용자 결정). 옛 계약에 남은 min은 읽지 않는다 */
+  length: { target: number; max: number };
 }
 
 export interface Finding {
@@ -349,7 +352,8 @@ export interface WorkConfig {
   mode: "novel";
   title: string;
   models: Record<Role, RoleModel> & Partial<Record<DraftRole, RoleModel>>;
-  length: { min: number; target: number; max: number };
+  /** 장면 길이의 목표와 최대. 최소 길이는 없앴다 (옛 work.json에 남은 min은 읽지 않는다) */
+  length: { target: number; max: number };
   limits: {
     /** 장면당 이어 쓰기 횟수 */
     continueMax: number;

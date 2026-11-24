@@ -20,6 +20,9 @@ const MOCK_DELAY_MS = Number(process.env.HARNESS_MOCK_DELAY ?? 0);
 /** 테스트가 과업별 응답을 바꿔 끼운다 */
 export const mockScript: Partial<Record<string, (req: GenerateRequest) => string>> = {};
 
+/** 테스트가 과업별 끝맺음을 바꿔 끼운다 (응답이 잘린 경우를 만들 때) */
+export const mockFinish: Partial<Record<string, (req: GenerateRequest) => "complete" | "incomplete">> = {};
+
 /** 모듈이 끼우는 응답. 자기 과업이면 응답을 내고, 아니면 undefined를 낸다 */
 export type MockResponder = (task: string, req: GenerateRequest) => string | undefined;
 export const mockResponders: MockResponder[] = [];
@@ -45,11 +48,19 @@ function reply(task: string, req: GenerateRequest): string {
         threads: lastContent(req).includes("- [t1]") ? ["t1", "t9"] : [],
         time: { relation: "later", label: "다음 날 새벽" },
         must: ["서윤과 도현이 7번 부표의 위치를 확인한다"],
+        scenario: [
+          "서윤이 새벽에 아버지의 일지를 들고 등대를 내려온다",
+          "포구에서 기다리던 도현이 부표 관리 기록부 사본을 건넨다",
+          "도현이 7번 부표의 위치와 지금은 쓰지 않는다는 사실을 알려 준다",
+          "서윤이 아버지가 왜 그 부표를 적어 두었는지 묻고, 도현은 대답하지 않는다",
+          "두 사람이 도현의 배를 타고 부표로 가고, 서윤이 부표에 긁힌 숫자가 일지의 글씨와 같다는 것을 알아본다",
+        ],
         mustNot: ["아버지의 행방이 밝혀진다"],
         closesChapter: false,
       });
     case "write":
-      return MOCK_SCENE;
+      // 장면 전체를 한 번에 낸다 (추출과 검수의 인용이 뒤쪽 문단에도 있다). 이어 쓰기는 잘린 응답에서만 돈다
+      return MOCK_SCENE + MOCK_CONTINUE;
     case "continue":
       return MOCK_CONTINUE;
     case "review":
@@ -105,6 +116,6 @@ export class MockBackend implements LLMBackend {
       if (MOCK_DELAY_MS) await Bun.sleep(MOCK_DELAY_MS);
       yield { type: "text", delta: text.slice(i, i + 40) };
     }
-    yield { type: "done", finishReason: "complete", usage: { inputTokens: Math.round(req.messages.reduce((s, m) => s + m.content.length, 0) / 2), outputTokens: Math.round(text.length / 2) } };
+    yield { type: "done", finishReason: mockFinish[task]?.(req) ?? "complete", usage: { inputTokens: Math.round(req.messages.reduce((s, m) => s + m.content.length, 0) / 2), outputTokens: Math.round(text.length / 2) } };
   }
 }

@@ -211,7 +211,8 @@ export function contractBlock(ctx: Ctx, c: SceneContract): string {
     c.threads?.move.length ? `움직일 줄기: ${c.threads.move.map((id) => { const t = refs.get(id); return t ? `[${t.ref}] ${t.thread.description}` : id; }).join(" / ")}` : "",
     `반드시 일어날 일:\n${c.must.map((m) => `- [${m.id}] ${m.text}`).join("\n")}`,
     c.mustNot.length ? `일어나면 안 되는 일:\n${c.mustNot.map((m) => `- [${m.id}] ${m.text}`).join("\n")}` : "",
-    `길이: ${c.length.min}~${c.length.max}자, 목표 ${c.length.target}자`,
+    c.scenario?.length ? `시나리오 (이 순서로 일어난다):\n${c.scenario.map((x, i) => `${i + 1}. [${x.id}] ${x.text}`).join("\n")}` : "",
+    `길이: 목표 ${c.length.target}자, 최대 ${c.length.max}자`,
   ]
     .filter(Boolean)
     .join("\n");

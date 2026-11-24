@@ -7,7 +7,7 @@ import { writeMessages } from "../assemble/recipes.ts";
 import type { Bible } from "../bible.ts";
 import { Caller, StopError } from "../llm.ts";
 import { pruneRuns } from "../retention.ts";
-import { createStreamStripper, stripTags } from "../speech.ts";
+import { createStreamStripper } from "../speech.ts";
 import type { Work } from "../store.ts";
 import { checkAndRepair, countNote, styleJudge } from "../style/engine.ts";
 import { importManuscript } from "../tree.ts";
@@ -241,6 +241,7 @@ function logContract(view: StateView, contract: SceneContract, log: (l: string) 
   if (contract.threads?.move.length) log(`  줄기: ${contract.threads.move.map((id) => view.threads.get(id)?.description ?? id).join(" / ")}`);
   for (const m of contract.must) log(`  반드시 [${m.id}] ${m.text}`);
   for (const m of contract.mustNot) log(`  금지   [${m.id}] ${m.text}`);
+  for (const s of contract.scenario ?? []) log(`  시나리오 [${s.id}] ${s.text}`);
 }
 
 /** 현재 위치 뒤에 쓸, 승인되었고 아직 쓰이지 않은 계약 */
@@ -266,14 +267,13 @@ function importEdits(work: Work, log: (l: string) => void, emit: (e: TraceEvent)
 // ────────────────────────────────────────── 집필
 
 /**
- * 이어 쓰기 지시 (3부 5절). 짧아서 이어 쓸 때 같은 국면을 늘려 채우지 않게 다음 국면으로 민다.
- * 다만 장면 계약 밖으로 나가지 않는다. 시간을 건너뛰어 다음 장면을 쓰던 문제(2026-11-20 실사용) 때문이다
+ * 이어 쓰기 지시 (3부 5절). 응답이 길이 한도에서 잘렸을 때만 쓴다. 최소 길이를 채우려는 이어 쓰기는 없앴다 (2026-11-24 사용자 결정).
+ * 장면 계약 밖으로 나가지 않는다. 시간을 건너뛰어 다음 장면을 쓰던 문제(2026-11-20 실사용) 때문이다
  */
 const CONTINUE_TASK = `과업: continue
-앞 내용에 바로 이어서 쓴다. 이어지는 본문만 낸다. 화자 표식 형식은 그대로 지킨다.
-- 앞에서 이미 나온 질문, 대답, 반응, 버릇, 묘사를 다시 쓰지 않는다. 같은 상황을 되풀이해 분량을 채우지 않는다.
-- 장면 계약의 '반드시 일어날 일' 중 아직 쓰지 않은 것이 있으면 그쪽으로 나아간다. '일어나면 안 되는 일'은 지킨다.
-- 같은 장면 안에서 다음 국면으로 옮긴다. 새 정보가 나오거나, 인물의 태도가 바뀌거나, 같은 자리에서 잠시 뒤의 일로 넘어간다.
+앞 내용은 장면을 다 쓰기 전에 끊겼다. 끊긴 자리에 바로 이어서 장면의 나머지를 쓴다. 이어지는 본문만 낸다. 화자 표식 형식은 그대로 지킨다.
+- 앞에서 이미 나온 질문, 대답, 반응, 버릇, 묘사를 다시 쓰지 않는다.
+- 장면 계약의 시나리오에서 아직 쓰지 않은 단계를 순서대로 쓰고, 마지막 단계에서 장면을 맺는다. 시나리오가 없으면 '반드시 일어날 일' 중 아직 쓰지 않은 것으로 나아간다. '일어나면 안 되는 일'은 지킨다.
 - 이 장면 밖으로 나가지 않는다. 시간을 건너뛰거나(다음 날, 며칠 뒤) 다른 장소로 옮겨 새 장면을 시작하지 않는다. 계약의 일이 이미 모두 일어났으면 새 사건을 더하지 말고, 그 일의 여파와 인물의 반응을 이 자리에서 맺는다.`;
 
 async function write(
@@ -287,11 +287,10 @@ async function write(
   calls.push(r.callId);
   let text = r.text.trim();
   let finish = r.finish;
-  // 이어 쓰기: 잘렸거나 짧으면 (3부 5절). 길이는 표식을 뗀 글로 잰다
+  // 이어 쓰기: 응답이 잘렸을 때만 (3부 5절). 짧다고 이어 쓰지 않는다. 장면의 분량은 시나리오가 정한다 (2026-11-24 사용자 결정)
   for (let k = 0; k < ctx.work.config.limits.continueMax; k++) {
-    const len = stripTags(text).text.replace(/\s/g, "").length;
-    if (finish === "complete" && len >= contract.length.min) break;
-    opts.log(`\n  [이어 쓰기] ${finish === "incomplete" ? "잘림" : `${len}자 < 최소 ${contract.length.min}자`}`);
+    if (finish === "complete") break;
+    opts.log(`\n  [이어 쓰기] 잘림`);
     const asm = extend(base, [
       { role: "assistant", content: text },
       { role: "user", content: CONTINUE_TASK },

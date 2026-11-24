@@ -72,6 +72,12 @@
 				{#each c.must as m (m.id)}<li>반드시 [{m.id}] {m.text}</li>{/each}
 				{#each c.mustNot as m (m.id)}<li>금지 [{m.id}] {m.text}</li>{/each}
 			</ul>
+			{#if c.scenario?.length}
+				<p class="muted">시나리오 (이 순서로 씁니다)</p>
+				<ol>
+					{#each c.scenario as st (st.id)}<li>{st.text}</li>{/each}
+				</ol>
+			{/if}
 			<div class="row">
 				<button class="primary" onclick={async () => { await onapprove('contract', c.id, 'approve'); onresume(gate.run, opts()); }}>승인하고 쓰기</button>
 				<button onclick={async () => { await onapprove('contract', c.id, 'reject'); onresume(gate.run, opts()); }}>기각하고 다시 기획</button>

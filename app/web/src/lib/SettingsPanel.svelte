@@ -121,11 +121,10 @@
 <section>
 	<h3>장면과 한도</h3>
 	<div class="grid">
-		<label>최소 글자 <input type="number" bind:value={c.length.min} /></label>
-		<label>목표 <input type="number" bind:value={c.length.target} /></label>
-		<label>최대 <input type="number" bind:value={c.length.max} /></label>
+		<label>목표 글자 <input type="number" bind:value={c.length.target} /></label>
+		<label>최대 글자 <input type="number" bind:value={c.length.max} /></label>
 		<label>챕터당 장면 상한 <input type="number" min="1" bind:value={c.chapterMaxScenes} /></label>
-		<label>이어 쓰기 상한 <input type="number" min="0" bind:value={c.limits.continueMax} /></label>
+		<label>잘린 응답 이어 쓰기 상한 <input type="number" min="0" bind:value={c.limits.continueMax} /></label>
 		<label>장면당 수리 호출 <input type="number" min="0" bind:value={c.limits.repairCalls} /></label>
 		<label>연속 hard 정지 <input type="number" min="1" bind:value={c.limits.hardStreak} /></label>
 		<label>검토 대기열 상한 <input type="number" min="1" bind:value={c.queueMax} /></label>
