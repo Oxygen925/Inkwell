@@ -2,7 +2,7 @@
 
 import { type Assembled, assemble, type Block, compose, type Ctx, history, staticBlock } from "../../core/assemble/assemble.ts";
 import { buildNameMap } from "../../core/bible.ts";
-import type { RunOptions, Step } from "../../core/kernel/module.ts";
+import { type Planner, type RunOptions, type Step, Waiting } from "../../core/kernel/module.ts";
 import { type Caller, StopError } from "../../core/llm.ts";
 import type { Work } from "../../core/store.ts";
 import type { Id, Node, SceneContract, TimeRelation } from "../../core/types.ts";
@@ -188,3 +188,18 @@ export async function plan(
   step({ stage: "plan", unit: "-", status: "failed", calls, started, note: errors?.join("; ") });
   throw new StopError("plan-invalid", `계약을 두 번 받았지만 검증에 실패했습니다: ${errors?.join("; ")}`);
 }
+
+/** 루프에 끼우는 기획자. 아웃라인 승인을 확인하고, 다음 장면의 자리를 정해 계약을 받는다 */
+export const planner: Planner = {
+  async plan({ work, caller, opts, step }, { ctx, path, rewriteOf, direction }) {
+    // 아웃라인 승인 게이트: 기획이 아웃라인을 읽을 때만. 비었으면 보지 않는다. 내용이 바뀌면 다시 승인을 받는다
+    const outline = work.outlineHash();
+    if (work.config.gates.outline && !rewriteOf && outline && work.approval("outline", outline) !== "approve") throw new Waiting("outline", outline);
+    const slot = rewriteOf
+      ? { chapter: rewriteOf.chapter ?? "ch1", index: path.filter((n) => n.body && n.chapter === (rewriteOf.chapter ?? "ch1")).length + 1 }
+      : nextSlot(work, path);
+    const mustClose = !rewriteOf && slot.index >= work.config.chapterMaxScenes;
+    opts.log(`\n[기획] ${slot.chapter} ${slot.index}번째 장면${rewriteOf ? " (리롤: 원래 장면에서 계약을 뽑아 같은 자리를 다시 씁니다)" : ""}${mustClose ? " (챕터 장면 수 상한: 이 장면에서 닫는다)" : ""}`);
+    return plan(ctx, caller, { ...slot, direction, length: work.config.length, mustClose }, opts, step);
+  },
+};

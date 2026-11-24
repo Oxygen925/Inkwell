@@ -1,7 +1,16 @@
 // 설정 재주입 (2부 7절, 7부 10절). 검수가 말투가 벗어났다고 본 인물의 설정을 다음 몇 장면 동안 다시 싣는다.
 
-import type { Ctx } from "../../core/assemble/assemble.ts";
+import { type Ctx, nameOf } from "../../core/assemble/assemble.ts";
+import type { LoopHooks } from "../../core/kernel/module.ts";
 import type { Id } from "../../core/types.ts";
+
+/** 수용한 장면의 검수가 말투가 벗어났다고 본 인물을 적어 둔다. 다음 몇 장면의 조립이 이 기록을 읽는다 */
+export const noteDrift: NonNullable<LoopHooks["accepted"]> = ({ work, run, opts }, { node, view, findings }) => {
+  for (const f of findings.filter((x) => x.rule === "voice.drift" && x.entity)) {
+    work.addCountNote({ kind: "reinforce", node: node.id, run: run.id, entity: f.entity!, facts: f.basis?.facts, finding: { quote: f.quote, message: f.message } });
+    opts.log(`  재주입: ${nameOf(view, f.entity)}의 설정을 다음 ${work.config.reinforce.scenes}장면 동안 다시 넣습니다`);
+  }
+};
 
 /**
  * 설정 재주입 (2부 7절). 직전 몇 장면의 검수에서 voice.drift가 나온 출연 인물의 설명 문단, 예시 대사, 지목된 사실을 넣는다

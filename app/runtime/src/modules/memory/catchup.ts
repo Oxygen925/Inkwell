@@ -1,10 +1,9 @@
 // 따라잡기와 수용 뒤 상태 갱신 (3부 8절, 6부 2.3절). 경로에서 추출이나 요약이 빠진 노드를 채운다.
 
 import type { Bible } from "../../core/bible.ts";
-import type { RunOptions } from "../../core/kernel/module.ts";
+import type { LoopCtx, RunOptions } from "../../core/kernel/module.ts";
 import type { Caller } from "../../core/llm.ts";
 import type { Work } from "../../core/store.ts";
-import { styleJudge } from "../../core/style/engine.ts";
 import type { Node, NodeId, RunRecord, SceneContract, StepRecord } from "../../core/types.ts";
 import { nowIso } from "../../core/util.ts";
 import { extractNode } from "./extract.ts";
@@ -12,7 +11,7 @@ import { computeState, resolveDelta } from "./state.ts";
 import { chapterInputs, chapterSummary, summarizeNode } from "./summary.ts";
 
 /** 경로에서 추출이나 요약이 빠진 노드를 채운다 (6부 2.3절) */
-export async function catchUp(work: Work, bible: Bible, caller: Caller, run: RunRecord, opts: RunOptions, step: (s: Omit<StepRecord, "seq" | "ended">) => void) {
+export async function catchUp(work: Work, bible: Bible, caller: Caller, run: RunRecord, opts: RunOptions, step: (s: Omit<StepRecord, "seq" | "ended">) => void, closeChapter: LoopCtx["closeChapter"]) {
   const path = work.path();
   const marks = work.marks();
   const unextracted = new Set(marks.filter((m) => m.kind === "unextracted").map((m) => m.node));
@@ -37,17 +36,15 @@ export async function catchUp(work: Work, bible: Bible, caller: Caller, run: Run
       await summarizeNode(work, bible, caller, run, n, step);
     }
   }
-  // 닫힌 챕터: 챕터 요약이 없으면 요약과 판정을, 옛 요약(stale, 입력이 바뀐 것)이면 요약만 다시 만든다 (4부 7절)
+  // 닫힌 챕터: 챕터 요약이 없으면 챕터를 마무리하고(요약, 그리고 루프가 문체 판정을 한다), 옛 요약(stale, 입력이 바뀐 것)이면 요약만 다시 만든다 (4부 7절)
   const contracts = new Map(work.contracts().map((c) => [c.id, c]));
   const all = work.summaries();
-  const judged = new Set(work.judgeNotes().map((j) => j.node));
   for (const n of path.filter((x) => x.body)) {
     if (!n.contract || !contracts.get(n.contract)?.closesChapter) continue;
     const s = all.filter((x) => x.level === "chapter" && x.node === n.id).pop();
     if (!s) {
       opts.log(`[따라잡기] ${n.chapter} 챕터 마무리`);
-      await chapterSummary(work, work.bible(), caller, run, n, opts, step);
-      if (!judged.has(n.sameAs ?? n.id)) await styleJudge(work, work.bible(), caller, run, n, opts, step);
+      await closeChapter(n, () => work.bible());
     } else if (s.stale || (s.inputs && s.inputs !== chapterInputs(work, n).inputs)) {
       opts.log(`[따라잡기] ${n.chapter} 챕터 요약 다시 만들기 (고친 장면 반영)`);
       await chapterSummary(work, work.bible(), caller, run, n, opts, step);

@@ -13,11 +13,7 @@ import { checkAndRepair, countNote, styleJudge } from "../style/engine.ts";
 import { importManuscript } from "../tree.ts";
 import type { GateKind, Node, NodeId, Role, RoleModel, RunRecord, SceneContract, StepRecord, TraceEvent } from "../types.ts";
 import { appendJsonl, newId, nowIso, writeJsonAtomic } from "../util.ts";
-import { catchUp, updateAfterAccept } from "../../modules/memory/catchup.ts";
-import { chapterSummary } from "../../modules/memory/summary.ts";
-import { nextSlot, plan } from "../../modules/plot/plan.ts";
-import { warnIdleThreads } from "../../modules/plot/threads.ts";
-import { type RunOptions, type Step, Waiting } from "./module.ts";
+import { type LoopCtx, modules, planner, type RunOptions, type Step, Waiting } from "./module.ts";
 import { computeState, type StateView } from "./state.ts";
 
 export function newRunId(): string {
@@ -71,6 +67,16 @@ export async function runScenes(work: Work, opts: RunOptions): Promise<RunRecord
   log(`실행 ${run.id} ${opts.resume ? "재개" : "시작"}. 모델: ${models.write.backend}/${models.write.model}${models.write.effort ? ` (${models.write.effort})` : ""} · 호출 상한 ${run.maxCalls}`);
   for (const w of work.warnings.splice(0)) log(`  경고: ${w}`);
   let streak = 0;
+  // 모듈의 단계에 건네는 것. bible은 장면마다 다시 읽으므로 부를 때의 것을 준다
+  const lc = (): LoopCtx => ({ work, bible: bible!, caller, run, opts: o, step, closeChapter });
+  const closeChapter: LoopCtx["closeChapter"] = async (node, b) => {
+    for (const m of modules()) await m.hooks?.chapterClosed?.(lc(), node, b);
+    // 문체 판정은 코어의 교정 엔진이 한다. 챕터마다 한 번
+    if (!work.judgeNotes().some((j) => j.node === (node.sameAs ?? node.id))) await styleJudge(work, b(), caller, run, node, o, step);
+  };
+  const catchUp = async () => {
+    for (const m of modules()) await m.hooks?.catchUp?.(lc());
+  };
   const check = () => {
     if (opts.signal?.aborted) throw new StopError("user", "사용자가 멈췄습니다");
   };
@@ -82,14 +88,14 @@ export async function runScenes(work: Work, opts: RunOptions): Promise<RunRecord
     bible = work.bible();
     // 장면 경계: 외부 편집 들이기 (6부 7.3절)
     importEdits(work, log, emit);
-    await catchUp(work, bible, caller, run, o, step);
+    await catchUp();
 
     while (run.remaining > 0) {
       check();
       bible = work.bible();
       for (const w of work.warnings.splice(0)) log(`  경고: ${w}`);
       importEdits(work, log, emit);
-      await catchUp(work, bible, caller, run, o, step);
+      await catchUp();
 
       const rerollTarget = opts.reroll ? work.node(opts.reroll) : undefined;
       if (opts.reroll && !rerollTarget) throw new Error(`리롤할 노드 ${opts.reroll}가 없습니다`);
@@ -123,15 +129,8 @@ export async function runScenes(work: Work, opts: RunOptions): Promise<RunRecord
       if (contract) {
         log(`\n[기획] ${rerollTarget ? "리롤: 원래 계약을 씁니다" : "승인된 계약을 씁니다"} (${contract.chapter} ${contract.index}번째 장면)`);
       } else {
-        // 아웃라인 승인 게이트: 기획이 아웃라인을 읽을 때만. 비었으면 보지 않는다. 내용이 바뀌면 다시 승인을 받는다
-        const outline = work.outlineHash();
-        if (work.config.gates.outline && !rewriteOf && outline && work.approval("outline", outline) !== "approve") throw new Waiting("outline", outline);
-        const slot = rewriteOf
-          ? { chapter: rewriteOf.chapter ?? "ch1", index: path.filter((n) => n.body && n.chapter === (rewriteOf.chapter ?? "ch1")).length + 1 }
-          : nextSlot(work, path);
-        const mustClose = !rewriteOf && slot.index >= work.config.chapterMaxScenes;
-        log(`\n[기획] ${slot.chapter} ${slot.index}번째 장면${rewriteOf ? " (리롤: 원래 장면에서 계약을 뽑아 같은 자리를 다시 씁니다)" : ""}${mustClose ? " (챕터 장면 수 상한: 이 장면에서 닫는다)" : ""}`);
-        contract = await plan(ctx, caller, { ...slot, direction: opts.direction, length: work.config.length, mustClose }, o, step);
+        // 기획자(플롯 모듈)가 자리를 정하고 계약을 만든다
+        contract = await planner().plan(lc(), { ctx, path, rewriteOf, direction: opts.direction });
         contract.after = after;
         contract.rewriteOf = rewriteOf?.id;
         work.addContract(contract);
@@ -169,11 +168,7 @@ export async function runScenes(work: Work, opts: RunOptions): Promise<RunRecord
       const hard = final.findings.filter((f) => f.severity === "hard");
       for (const f of hard) work.addMark({ node: node.id, kind: "flagged", finding: f, by: run.id, at: nowIso() });
       work.addCountNote(countNote(node.id, run.id, result.first.findings, final.stripped.text.length));
-      // 설정 재주입: 검수가 말투가 벗어났다고 본 인물 (2부 7절)
-      for (const f of final.findings.filter((x) => x.rule === "voice.drift" && x.entity)) {
-        work.addCountNote({ kind: "reinforce", node: node.id, run: run.id, entity: f.entity!, facts: f.basis?.facts, finding: { quote: f.quote, message: f.message } });
-        log(`  재주입: ${nameOf(view, f.entity)}의 설정을 다음 ${work.config.reinforce.scenes}장면 동안 다시 넣습니다`);
-      }
+      for (const m of modules()) m.hooks?.accepted?.(lc(), { node, contract, view, findings: final.findings });
       if (result.first.findings.some((f) => f.rule === "form.refusal" && f.severity === "hard")) work.addFeedback({ kind: "refusal", via: "run", node: node.id });
       run.scenes.push(node.id);
       run.remaining--;
@@ -184,12 +179,9 @@ export async function runScenes(work: Work, opts: RunOptions): Promise<RunRecord
 
       // ── 상태 갱신
       bible = work.bible();
-      await updateAfterAccept(work, bible, caller, run, node, contract, o, step);
-      if (contract.closesChapter) {
-        await chapterSummary(work, bible, caller, run, node, o, step);
-        await styleJudge(work, bible, caller, run, node, o, step);
-      }
-      warnIdleThreads(work, bible, log);
+      for (const m of modules()) await m.hooks?.afterAccept?.(lc(), { node, contract });
+      if (contract.closesChapter) await closeChapter(node, () => bible!);
+      for (const m of modules()) m.hooks?.sceneDone?.(lc());
       work.syncManuscript(); // 내보낸 적이 있으면 manuscript/를 트리에 맞춘다
 
       streak = hard.length ? streak + 1 : 0;

@@ -1,9 +1,12 @@
 // 모듈을 끼우는 자리. 코어는 모듈을 직접 부르지 않는다. 모듈이 여기에 자기 일을 등록하고, 루프와 조립기는 등록된 것만 부른다.
 // 무엇을 끼울지는 src/harness.ts가 정한다. 루프와 모듈이 함께 쓰는 형(실행 옵션, 단계 기록, 게이트 대기)도 여기 둔다.
 
-import { type BlockProvider, defineRecipe, provideBlock } from "../assemble/assemble.ts";
-import type { GateKind, Id, NodeId, RoleModel, RunRecord, StepRecord, TraceEvent } from "../types.ts";
-import { provideState, type StateApi } from "./state.ts";
+import { type BlockProvider, type Ctx, defineRecipe, provideBlock } from "../assemble/assemble.ts";
+import type { Bible } from "../bible.ts";
+import type { Caller } from "../llm.ts";
+import type { Work } from "../store.ts";
+import type { Finding, GateKind, Id, Node, NodeId, RoleModel, RunRecord, SceneContract, StepRecord, TraceEvent } from "../types.ts";
+import { provideState, type StateApi, type StateView } from "./state.ts";
 
 /** 끼우는 모듈 하나. 맡는 일만 채운다 */
 export interface HarnessModule {
@@ -14,6 +17,45 @@ export interface HarnessModule {
   recipes?: Record<string, string[]>;
   /** 조립에 끼우는 블록. 과업의 표에 있는 자리에만 끼울 수 있다 */
   blocks?: { recipe: string; id: string; provide: BlockProvider }[];
+  /** 루프의 단계에 거는 일. 같은 단계에 여러 모듈이 걸면 끼운 순서로 돈다 */
+  hooks?: LoopHooks;
+  /** 장면 계약을 만드는 기획자 (한 모듈만) */
+  planner?: Planner;
+}
+
+/** 루프가 단계에 건네는 것 */
+export interface LoopCtx {
+  work: Work;
+  /** 지금 장면에서 쓰는 bible */
+  bible: Bible;
+  caller: Caller;
+  run: RunRecord;
+  /** 실행 옵션. log에 적은 줄은 실행 기록에도 남는다 */
+  opts: RunOptions;
+  step: Step;
+  /**
+   * 챕터를 처음 마무리한다. 모듈의 chapterClosed를 끼운 순서로 부른 뒤 문체 판정을 한다(이미 판정한 챕터는 건너뛴다).
+   * 루프가 챕터를 닫는 장면을 수용했을 때 부르고, 따라잡기에서 마무리가 빠진 챕터를 찾은 모듈도 부른다
+   */
+  closeChapter(node: Node, bible: () => Bible): Promise<void>;
+}
+
+export interface LoopHooks {
+  /** 장면 경계마다: 경로에서 빠진 것(추출, 요약 등)을 채운다 */
+  catchUp?(lc: LoopCtx): Promise<void>;
+  /** 장면을 수용해 노드를 적은 직후. findings는 수리까지 끝난 최종 검출이다 */
+  accepted?(lc: LoopCtx, a: { node: Node; contract: SceneContract; view: StateView; findings: Finding[] }): void;
+  /** 수용 뒤의 상태 갱신 */
+  afterAccept?(lc: LoopCtx, a: { node: Node; contract: SceneContract }): Promise<void>;
+  /** 챕터를 처음 마무리한다 (closeChapter가 부른다). bible은 쓸 때 한 번 부른다 */
+  chapterClosed?(lc: LoopCtx, node: Node, bible: () => Bible): Promise<void>;
+  /** 장면 하나의 일이 모두 끝났다 */
+  sceneDone?(lc: LoopCtx): void;
+}
+
+export interface Planner {
+  /** 쓸 계약이 없을 때 다음 장면의 계약을 만든다. 작가의 승인을 기다려야 하면 Waiting을 던진다 */
+  plan(lc: LoopCtx, p: { ctx: Ctx; path: Node[]; rewriteOf?: Node; direction?: string }): Promise<SceneContract>;
 }
 
 const installed = new Map<string, HarnessModule>();
@@ -23,6 +65,8 @@ export function install(m: HarnessModule): void {
   const prev = installed.get(m.id);
   if (prev === m) return;
   if (prev) throw new Error(`같은 이름의 모듈이 이미 끼워져 있습니다: ${m.id}`);
+  const other = m.planner ? [...installed.values()].find((x) => x.planner) : undefined;
+  if (other) throw new Error(`기획자는 한 모듈만 맡을 수 있습니다 (${other.id}가 이미 맡았습니다)`);
   if (m.state) provideState(m.state, m.id);
   for (const [recipe, order] of Object.entries(m.recipes ?? {})) defineRecipe(recipe, order);
   for (const b of m.blocks ?? []) provideBlock(b.recipe, b.id, b.provide, m.id);
@@ -31,6 +75,12 @@ export function install(m: HarnessModule): void {
 
 /** 끼운 모듈 (끼운 순서) */
 export const modules = (): HarnessModule[] => [...installed.values()];
+
+export function planner(): Planner {
+  const p = modules().find((m) => m.planner)?.planner;
+  if (!p) throw new Error("기획을 맡은 모듈이 끼워져 있지 않습니다. src/harness.ts를 먼저 불러야 합니다");
+  return p;
+}
 
 export interface RunOptions {
   /** 쓸 장면 수. 0이면 따라잡기(추출·요약·챕터 마무리)만 한다 */
