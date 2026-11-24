@@ -535,3 +535,99 @@ describe("시나리오와 길이 (2026-11-24)", () => {
     }
   });
 });
+
+describe("시나리오로 돌아가기 (2026-11-24)", () => {
+  const MUST = [{ id: "m1", status: "done", quote: "7번 부표는 섬 북쪽 암초 근처야" }];
+  const flaw = (basis: string[]) => ({ rule: "scenario.flaw", quote: "두 사람은 도현의 작은 배에 올랐다", basis, message: "포구에 있던 두 사람이 설명 없이 배 위에 있다" });
+
+  test("검수가 시나리오 단계의 오류를 지목하면 수리하지 않고 시나리오를 고쳐 쓴 뒤 다시 집필한다. 고친 계약은 게이트에서 다시 묻지 않는다", async () => {
+    const { work, cleanup } = sampleWork({ gates: { contract: true } });
+    let reviews = 0;
+    mockScript.review = () => JSON.stringify({ must: MUST, findings: reviews++ === 0 ? [flaw(["s5"])] : [] });
+    try {
+      const waiting = await run(work);
+      expect(waiting.gate?.kind).toBe("contract");
+      const firstId = waiting.gate!.target!;
+      work.addApproval({ kind: "contract", target: firstId, decision: "approve", at: "" });
+      const r = await run(work, { resume: readRun(work, waiting.id)! });
+      expect(r.status).toBe("done");
+      const calls = callsOf(work, r.id);
+      const recipes = calls.map((c) => c.recipe);
+      expect(recipes.filter((x) => x === "plan")).toHaveLength(2);
+      expect(recipes.filter((x) => x === "write")).toHaveLength(2);
+      expect(recipes).not.toContain("rewrite");
+      expect(recipes).not.toContain("regenerate");
+      const replan = calls.filter((c) => c.recipe === "plan")[1]!.messages.at(-1)!.content;
+      expect(replan).toContain("# 고칠 계약 (이 계약으로 쓴 초안에서 시나리오의 문제가 드러났다)");
+      expect(replan).toContain(`- [s5] 포구에 있던 두 사람이 설명 없이 배 위에 있다 ("두 사람은 도현의 작은 배에 올랐다")`);
+      expect(replan).toContain("위 '고칠 계약'을 고쳐서 다시 낸다");
+      const revised = work.contracts().pop()!;
+      expect(revised.revises).toBe(firstId);
+      expect(work.approval("contract", revised.id)).toBe("approve");
+      expect(work.node(r.scenes[0]!)!.contract).toBe(revised.id);
+      expect(work.marks().filter((m) => m.kind === "flagged")).toHaveLength(0);
+    } finally {
+      delete mockScript.review;
+      cleanup();
+    }
+  });
+
+  test("장면당 2번까지만 돌아간다. 그래도 남으면 수리해 보고 표시한 채 수용한다", async () => {
+    const { work, cleanup } = sampleWork();
+    mockScript.review = () => JSON.stringify({ must: MUST, findings: [flaw(["s5"])] });
+    try {
+      const r = await run(work);
+      const recipes = callsOf(work, r.id).map((c) => c.recipe);
+      expect(recipes.filter((x) => x === "plan")).toHaveLength(3);
+      expect(recipes.filter((x) => x === "write")).toHaveLength(3);
+      expect(recipes).toContain("regenerate");
+      expect(r.scenes).toHaveLength(1);
+      expect(work.marks().filter((m) => m.kind === "flagged").map((m) => m.finding?.rule)).toContain("scenario.flaw");
+    } finally {
+      delete mockScript.review;
+      cleanup();
+    }
+  });
+
+  test("멈췄다 이어 가도 횟수는 장면 기준이다. 이미 두 번 고친 계약에서 시작하면 더 돌아가지 않는다", async () => {
+    const { work, cleanup } = sampleWork({ gates: { contract: true } });
+    mockScript.review = () => JSON.stringify({ must: MUST, findings: [flaw(["s5"])] });
+    try {
+      const waiting = await run(work);
+      const first = work.contracts().pop()!;
+      // 두 번 고친 뒤 집필 도중에 멈춘 상태를 만든다
+      work.addApproval({ kind: "contract", target: first.id, decision: "approve", at: "" });
+      work.addContract({ ...first, id: "c_rev1", revises: first.id });
+      work.addApproval({ kind: "contract", target: "c_rev1", decision: "approve", at: "" });
+      work.addContract({ ...first, id: "c_rev2", revises: "c_rev1" });
+      work.addApproval({ kind: "contract", target: "c_rev2", decision: "approve", at: "" });
+      const r = await run(work, { resume: readRun(work, waiting.id)! });
+      expect(r.status).toBe("done");
+      const recipes = callsOf(work, r.id).map((c) => c.recipe);
+      expect(recipes.filter((x) => x === "plan")).toHaveLength(1);
+      expect(recipes.filter((x) => x === "write")).toHaveLength(1);
+      expect(work.node(r.scenes[0]!)!.contract).toBe("c_rev2");
+    } finally {
+      delete mockScript.review;
+      cleanup();
+    }
+  });
+
+  test("단계 번호가 없는 지목은 버리고, 상한이 0이면 돌아가지 않는다", async () => {
+    const { work, cleanup } = sampleWork();
+    mockScript.review = () => JSON.stringify({ must: MUST, findings: [flaw([])] });
+    try {
+      const r = await run(work);
+      expect(callsOf(work, r.id).map((c) => c.recipe).filter((x) => x === "plan")).toHaveLength(1);
+      expect(work.marks().filter((m) => m.kind === "flagged")).toHaveLength(0);
+      work.saveConfig({ ...work.config, limits: { ...work.config.limits, replanMax: 0 } });
+      mockScript.review = () => JSON.stringify({ must: MUST, findings: [flaw(["s1"])] });
+      const w2 = new Work(work.dir);
+      const r2 = await run(w2);
+      expect(callsOf(w2, r2.id).map((c) => c.recipe).filter((x) => x === "plan")).toHaveLength(1);
+    } finally {
+      delete mockScript.review;
+      cleanup();
+    }
+  });
+});

@@ -105,7 +105,9 @@ export const TIME_JUMP = /(?:다음 날|이튿날|며칠 뒤|며칠 후|몇 주 
 
 // ────────────────────────────────────────── LLM 검수가 낼 수 있는 규칙 (7부 7절)
 
-export const REVIEW_RULES = new Set(["fact.contradiction", "world.rule", "contract.mustnot", "voice.register", "voice.address", "voice.drift", "scene.continuity", "style.tell"]);
+export const REVIEW_RULES = new Set(["fact.contradiction", "world.rule", "contract.mustnot", "voice.register", "voice.address", "voice.drift", "scene.continuity", "style.tell", "scenario.flaw"]);
+/** 장면당 시나리오를 다시 쓰는 횟수의 기본값 (작품 설정 limits.replanMax가 없을 때) */
+export const REPLAN_MAX_DEFAULT = 2;
 /** style.tell의 종류 (2026-11-16 사용자 결정, soft) */
 export const TELL_TYPES = new Set(["강조", "정보", "설명"]);
 

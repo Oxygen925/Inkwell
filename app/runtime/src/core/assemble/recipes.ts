@@ -93,7 +93,7 @@ JSON 하나로만 낸다.
 {
   "must": [{"id": "m1", "status": "done 또는 missing", "quote": "done이면 그 일이 일어난 초안의 문장 그대로"}],${contract.scenario?.length ? `
   "scenario": [{"id": "s1", "status": "done 또는 missing"}],` : ""}
-  "findings": [{"rule": "fact.contradiction | world.rule | contract.mustnot | voice.register | voice.address | voice.drift | scene.continuity | style.tell", "quote": "문제가 된 초안의 문장 그대로", "basis": ["f3", "w1", "n1", "a1" 중 근거 번호"], "entity": "voice.drift면 그 인물 이름", "against": "scene.continuity면 어긋나는 초안의 다른 문장 그대로", "type": "style.tell이면 강조, 정보, 설명 중 하나", "message": "무엇이 어긋났는지 한 문장"}]
+  "findings": [{"rule": "fact.contradiction | world.rule | contract.mustnot | voice.register | voice.address | voice.drift | scene.continuity | style.tell${contract.scenario?.length ? " | scenario.flaw" : ""}", "quote": "문제가 된 초안의 문장 그대로", "basis": ["f3", "w1", "n1", "a1" 중 근거 번호"], "entity": "voice.drift면 그 인물 이름", "against": "scene.continuity면 어긋나는 초안의 다른 문장 그대로", "type": "style.tell이면 강조, 정보, 설명 중 하나", "message": "무엇이 어긋났는지 한 문장"}]
 }
 - style.tell은 서술이 독자에게 맡길 것을 대신 해 줄 때 낸다. 설명: 인물의 말이나 행동, 단서의 뜻을 화자가 풀어 짚는 문장. 강조: 이미 보여 준 것을 다시 세워 힘주는 문장(같은 단서나 숫자를 되풀이, 한 줄 문단으로 의미를 세움). 정보: 장면에 필요 없는 정보를 늘어놓거나 같은 배경 묘사를 장면 안에서 되풀이하는 문장. 근거 번호 없이 type을 적는다. 뚜렷한 것만, type마다 가장 두드러진 하나씩만 낸다.
 - voice.drift는 인물의 대사가 말투 기준(설명, 예시 대사)에서 뚜렷하게 벗어났을 때만 낸다. 근거 번호 대신 entity를 적는다.
@@ -102,12 +102,15 @@ JSON 하나로만 낸다.
 - scene.continuity의 quote에는 어긋남이 처음 드러나는 문장을 옮긴다. 빠진 과정이 있으면 그 과정이 있어야 했는데 없이 넘어간 첫 문장이다(예: 걷던 인물이 차에 탔다는 말 없이 처음 차 안에 있는 문장). 그 뒤에 이어지는 문장이 아니다. against에는 그와 맞지 않는 앞의 상황을 정한 문장을 옮긴다. 근거 번호 대신 against를 적는다.
 - quote와 against는 초안에서 글자 그대로 옮긴다. 화자 표식은 빼고 옮긴다.
 - 근거 번호가 없는 지적은 내지 않는다(voice.drift, scene.continuity, style.tell 제외). 문제가 없으면 findings를 빈 배열로 낸다.${contract.scenario?.length ? `
-- scenario에는 장면 계약의 시나리오 단계(s1, s2…)마다 그 일이 초안에 나왔는지 적는다. 순서나 표현이 조금 달라도 그 일이 일어났으면 done이고, 초안 어디에도 없으면 missing이다.` : ""}`,
+- scenario에는 장면 계약의 시나리오 단계(s1, s2…)마다 그 일이 초안에 나왔는지 적는다. 순서나 표현이 조금 달라도 그 일이 일어났으면 done이고, 초안 어디에도 없으면 missing이다.
+- scenario.flaw는 초안이 시나리오를 그대로 따랐는데도 말이 안 될 때, 곧 문제의 원인이 시나리오 단계 자체에 있을 때 낸다. 물리적으로 일어날 수 없는 일(한 인물이 같은 때 두 곳에 있다, 그 시간 안에 갈 수 없는 거리를 간다, 가지고 있지 않은 물건을 쓴다, 떠났거나 자리에 없는 인물이 행동한다), 단계끼리 앞뒤가 맞지 않는 일, 사실 목록이나 세계 규칙과 어긋나는 일을 단계가 시킨 경우다. basis에 원인인 단계 번호(s3)를 적고, 사실이나 규칙과 어긋나면 그 번호도 함께 적는다. quote에는 그 문제가 드러난 초안의 문장을 옮긴다.
+- 초안이 시나리오를 잘못 옮겨서 생긴 문제는 scenario.flaw가 아니라 scene.continuity나 다른 규칙으로 낸다. 같은 문제를 두 규칙으로 내지 않는다.` : ""}`,
   ]
     .filter(Boolean)
     .join("\n\n");
   for (const m of contract.must) refs[m.id] = m.id;
   for (const m of contract.mustNot) refs[m.id] = m.id;
+  for (const s of contract.scenario ?? []) refs[s.id] = s.id;
   return { messages: [{ role: "system", content: sys }, { role: "user", content: user }], refs, meta: [] };
 }
 

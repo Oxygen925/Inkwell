@@ -62,9 +62,17 @@ export interface LoopHooks {
   sceneDone?(lc: LoopCtx): void;
 }
 
+/** 검수가 시나리오의 오류를 지목해 계약을 다시 만들 때 기획자가 받는 것. 같은 자리(챕터, 순번)의 계약을 고쳐서 낸다 */
+export interface PlanRevision {
+  /** 오류가 지목된 계약 */
+  contract: SceneContract;
+  /** 지목된 문제. 단계 번호와 설명 */
+  problems: string[];
+}
+
 export interface Planner {
   /** 쓸 계약이 없을 때 다음 장면의 계약을 만든다. 작가의 승인을 기다려야 하면 Waiting을 던진다 */
-  plan(lc: LoopCtx, p: { ctx: Ctx; path: Node[]; rewriteOf?: Node; direction?: string }): Promise<SceneContract>;
+  plan(lc: LoopCtx, p: { ctx: Ctx; path: Node[]; rewriteOf?: Node; direction?: string; revise?: PlanRevision }): Promise<SceneContract>;
 }
 
 const installed = new Map<string, HarnessModule>();

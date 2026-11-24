@@ -13,7 +13,7 @@ export function defaultConfig(title: string): WorkConfig {
     title,
     models: { plan: m, write: m, review: m, extract: m, summarize: m },
     length: { target: 1500, max: 2500 },
-    limits: { continueMax: 2, repairCalls: 4, maxCalls: 30, hardStreak: 2 },
+    limits: { continueMax: 2, repairCalls: 4, replanMax: 2, maxCalls: 30, hardStreak: 2 },
     statusAttrs: ["현재 위치", "위치", "소지품", "복장", "부상", "건강", "기분", "현재 목표"],
     style: { enabled: true, window: 3, offAfter: 3, threshold: 3, maxGuides: 5 },
     rules: {},

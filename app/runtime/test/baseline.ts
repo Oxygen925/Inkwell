@@ -131,5 +131,27 @@ const dump = (label: string, calls: { recipe: string; messages: { role: string; 
   }
 }
 
+// 4) 시나리오로 돌아가기: 첫 검수가 시나리오 단계의 오류를 지목하면 기획이 '고칠 계약'을 받아 다시 쓰고, 집필과 검수가 다시 돈다
+{
+  const dir = mkdtempSync(join(tmpdir(), "baseline-replan-"));
+  let reviews = 0;
+  mockScript.review = () =>
+    JSON.stringify({
+      must: [{ id: "m1", status: "done", quote: "7번 부표는 섬 북쪽 암초 근처야" }],
+      findings: reviews++ === 0 ? [{ rule: "scenario.flaw", quote: "두 사람은 도현의 작은 배에 올랐다", basis: ["s5"], message: "포구에 있던 두 사람이 설명 없이 배 위에 있다" }] : [],
+    });
+  try {
+    initWork(join(dir, "w"), { sample: true });
+    const w0 = new Work(join(dir, "w"));
+    w0.saveConfig({ ...w0.config, gates: { contract: false, chapter: false, conflict: false, newEntity: false, outline: false } });
+    const work = new Work(join(dir, "w"));
+    const run = await runScenes(work, { count: 1, override: MOCK, log: () => {} });
+    dump("replan1", readCalls(work.p("runs", run.id, "calls.jsonl")));
+  } finally {
+    delete mockScript.review;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 writeFileSync(out, lines.join("\n"), "utf8");
 console.log(`호출 ${lines.filter((l) => l.startsWith("\n########")).length}개를 적었습니다: ${out}`);

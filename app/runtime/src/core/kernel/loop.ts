@@ -10,6 +10,7 @@ import { pruneRuns } from "../retention.ts";
 import { createStreamStripper } from "../speech.ts";
 import type { Work } from "../store.ts";
 import { checkAndRepair, countNote, styleJudge } from "../style/engine.ts";
+import { REPLAN_MAX_DEFAULT } from "../style/rules-prose.ts";
 import { importManuscript } from "../tree.ts";
 import type { GateKind, Node, NodeId, Role, RoleModel, RunRecord, SceneContract, StepRecord, TraceEvent } from "../types.ts";
 import { appendJsonl, newId, nowIso, writeJsonAtomic } from "../util.ts";
@@ -138,15 +139,36 @@ export async function runScenes(work: Work, opts: RunOptions): Promise<RunRecord
         if (work.config.gates.contract) throw new Waiting("contract", contract.id);
       }
 
-      // ── 집필
-      check();
-      log(`\n[집필]`);
-      emit({ type: "draft.reset", run: run.id, label: "집필" });
-      const base = writeMessages(ctx, contract);
-      const draft = await write(ctx, caller, contract, base, o, step);
-
-      // ── 검사·검수·수리
-      const result = await checkAndRepair(ctx, caller, contract, base, draft, o, step, output);
+      // ── 집필 → 검사·검수·수리
+      // 검수가 시나리오 단계의 오류를 지목하면(scenario.flaw) 본문을 수리하지 않고 기획으로 돌아가 시나리오를 고쳐 쓴 뒤 다시 집필한다.
+      // 장면당 replanMax번까지. 다 쓰면 다른 hard처럼 수리해 보고 남으면 표시하고 수용한다 (2026-11-24 사용자 결정)
+      const replanMax = contract.scenario?.length ? (work.config.limits.replanMax ?? REPLAN_MAX_DEFAULT) : 0;
+      // 멈췄다 이어 가는 실행이 고친 계약에서 시작하면, 이미 돌아간 횟수를 계약의 revises 사슬에서 센다
+      let replansDone = 0;
+      const allContracts = work.contracts();
+      for (let cur: SceneContract | undefined = contract; cur?.revises; cur = allContracts.find((x) => x.id === cur!.revises)) replansDone++;
+      let result: Awaited<ReturnType<typeof checkAndRepair>>;
+      for (let replans = replansDone; ; replans++) {
+        check();
+        log(replans ? `\n[집필] 고친 시나리오로 다시 씁니다` : `\n[집필]`);
+        emit({ type: "draft.reset", run: run.id, label: "집필" });
+        const base = writeMessages(ctx, contract);
+        const draft = await write(ctx, caller, contract, base, o, step);
+        result = await checkAndRepair(ctx, caller, contract, base, draft, o, step, output, { replan: replans < replanMax });
+        if (!result.replan) break;
+        const problems = result.replan.map((f) => `[${(f.basis?.contract ?? []).filter((x) => x.startsWith("s")).join(", ")}] ${f.message}${f.quote ? ` ("${f.quote}")` : ""}`);
+        log(`\n[시나리오로 돌아감 ${replans + 1}/${replanMax}] 검수가 시나리오의 오류를 지목했습니다`);
+        for (const p of problems) log(`  ! ${p}`);
+        const revised: SceneContract = await planner().plan(lc(), { ctx, path, rewriteOf, direction: opts.direction, revise: { contract, problems } });
+        revised.after = after;
+        revised.rewriteOf = contract.rewriteOf;
+        revised.revises = contract.id;
+        work.addContract(revised);
+        // 고친 시나리오는 다시 묻지 않고 쓴다 (사용자 결정). 계약 게이트가 켜져 있으면, 멈췄다 이어 갈 때 다시 기다리지 않게 승인으로 적어 둔다
+        if (work.config.gates.contract) work.addApproval({ kind: "contract", target: revised.id, decision: "approve", at: nowIso() });
+        logContract(view, revised, log);
+        contract = revised;
+      }
 
       // ── 수용
       check();

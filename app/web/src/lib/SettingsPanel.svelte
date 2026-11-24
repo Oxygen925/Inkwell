@@ -126,6 +126,7 @@
 		<label>챕터당 장면 상한 <input type="number" min="1" bind:value={c.chapterMaxScenes} /></label>
 		<label>잘린 응답 이어 쓰기 상한 <input type="number" min="0" bind:value={c.limits.continueMax} /></label>
 		<label>장면당 수리 호출 <input type="number" min="0" bind:value={c.limits.repairCalls} /></label>
+		<label title="검수가 시나리오 단계의 오류를 지목하면 기획으로 돌아가 시나리오를 고쳐 쓰고 다시 집필합니다. 비워 두면 2번입니다">시나리오 다시 쓰기 상한 <input type="number" min="0" placeholder="2" bind:value={c.limits.replanMax} /></label>
 		<label>연속 hard 정지 <input type="number" min="1" bind:value={c.limits.hardStreak} /></label>
 		<label>검토 대기열 상한 <input type="number" min="1" bind:value={c.queueMax} /></label>
 	</div>

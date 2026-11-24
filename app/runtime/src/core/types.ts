@@ -220,6 +220,8 @@ export interface SceneContract {
   mustNot: Requirement[];
   /** 장면의 시나리오: 처음부터 끝까지 순서대로 일어날 일 (s1, s2…). 집필이 이 순서로 쓰고, 검수는 빠진 단계를 soft로 적는다. 2026-11-24 전의 계약에는 없다 */
   scenario?: Requirement[];
+  /** 검수가 시나리오의 오류를 지목해 다시 기획한 계약이면, 그 앞의 계약 */
+  revises?: Id;
   /** 최소 길이는 없앴다 (2026-11-24 사용자 결정). 옛 계약에 남은 min은 읽지 않는다 */
   length: { target: number; max: number };
 }
@@ -359,6 +361,8 @@ export interface WorkConfig {
     continueMax: number;
     /** 장면당 수리 LLM 호출 수 */
     repairCalls: number;
+    /** 검수가 시나리오의 오류를 지목했을 때 장면당 시나리오를 다시 쓰는 횟수. 없으면 2 (2026-11-24 사용자 결정) */
+    replanMax?: number;
     /** 실행 전체의 LLM 호출 수 */
     maxCalls: number;
     /** 표시하고 수용한 장면이 연달아 몇 번이면 멈출지 */

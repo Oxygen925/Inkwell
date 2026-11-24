@@ -250,7 +250,7 @@ async function review(ctx: Ctx, caller: Caller, contract: SceneContract, facts: 
     const facts = basis.filter((b) => b.startsWith("f")).map((b) => asm.refs[b]!);
     const rules = basis.filter((b) => b.startsWith("w")).map((b) => asm.refs[b]!);
     const address = basis.filter((b) => b.startsWith("a")).map((b) => asm.refs[b]!);
-    const contractIds = basis.filter((b) => /^[mn]\d/.test(b));
+    const contractIds = basis.filter((b) => /^[mns]\d/.test(b));
     // voice.drift는 출연 인물 이름이 근거다 (2부 7절)
     const entity = f.rule === "voice.drift" && f.entity ? buildNameMap([...ctx.view.entities.values()]).get(f.entity) : undefined;
     // 종류마다 필요한 근거 (7부 7.1절)
@@ -258,6 +258,8 @@ async function review(ctx: Ctx, caller: Caller, contract: SceneContract, facts: 
       "fact.contradiction": facts.length > 0, "world.rule": rules.length > 0,
       "contract.mustnot": contractIds.some((x) => x.startsWith("n")), "voice.register": address.length > 0, "voice.address": address.length > 0,
       "voice.drift": !!entity && contract.cast.includes(entity),
+      // 시나리오의 오류: 원인인 단계 번호가 있어야 한다. 이 검출이 있으면 루프가 시나리오를 다시 쓴다 (2026-11-24 사용자 결정, hard)
+      "scenario.flaw": contractIds.some((x) => x.startsWith("s")),
       // 장면 안 모순: 어긋나는 다른 문장도 초안에 있어야 한다 (2026-11-16 사용자 결정, hard)
       "scene.continuity": !!f.against?.trim() && f.against.trim() !== f.quote?.trim() && quoteInText(f.against, ev.stripped.text),
       // 강조·정보·설명 과다: 종류만 맞으면 된다 (인용은 위에서 확인했다)
@@ -269,7 +271,7 @@ async function review(ctx: Ctx, caller: Caller, contract: SceneContract, facts: 
     }
     // 등급은 코드가 정한다 (7부 7.2절)
     let severity: Finding["severity"] = "soft";
-    if (f.rule === "world.rule" || f.rule === "contract.mustnot" || f.rule === "scene.continuity") severity = "hard";
+    if (f.rule === "world.rule" || f.rule === "contract.mustnot" || f.rule === "scene.continuity" || f.rule === "scenario.flaw") severity = "hard";
     if (f.rule === "fact.contradiction" && facts.some((id) => {
       const x = factById.get(id);
       return x?.authority === "hard" && (x.category === "trait" || x.category === "event");
@@ -330,7 +332,9 @@ export async function checkAndRepair(
   ctx: Ctx, caller: Caller, contract: SceneContract, base: Assembled,
   draft: { text: string; finish: "complete" | "incomplete" }, opts: RunOptions,
   step: (s: Omit<StepRecord, "seq" | "ended">) => void, output: (r: Record<string, unknown>) => string,
-): Promise<{ first: Evaluated; final: Evaluated }> {
+  /** replan이 참이면, 첫 검수가 시나리오의 오류를 지목했을 때 수리하지 않고 그 검출을 돌려준다 (루프가 시나리오를 다시 쓴다) */
+  mode: { replan?: boolean } = {},
+): Promise<{ first: Evaluated; final: Evaluated; replan?: Finding[] }> {
   const facts = base.facts ?? [];
   let repairCalls = ctx.work.config.limits.repairCalls;
 
@@ -411,6 +415,10 @@ export async function checkAndRepair(
   let ev = await full(draft.text, draft.finish);
   const first = ev;
   report("검사", ev);
+  // 시나리오의 오류는 본문을 고쳐서는 없어지지 않는다. 다시 쓸 횟수가 남았으면 수리하지 않고 시나리오로 돌아간다.
+  // 횟수를 다 썼으면 다른 hard처럼 수리해 보고, 남으면 표시하고 수용한다
+  const flaws = ev.findings.filter((f) => f.rule === "scenario.flaw");
+  if (mode.replan && flaws.length) return { first, final: ev, replan: flaws };
   const tried = new Set<string>();
   ev = await ladder12(ev, tried);
 

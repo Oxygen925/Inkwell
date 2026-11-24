@@ -1,8 +1,8 @@
 // 기획 (3부 4절). 다음 장면의 자리를 정하고, 계약을 받아 검증한다. 아웃라인은 지금 장까지만 싣는다.
 
-import { type Assembled, assemble, type Block, compose, type Ctx, history, staticBlock } from "../../core/assemble/assemble.ts";
+import { type Assembled, assemble, type Block, compose, contractBlock, type Ctx, history, staticBlock } from "../../core/assemble/assemble.ts";
 import { buildNameMap } from "../../core/bible.ts";
-import { type Planner, type RunOptions, type Step, Waiting } from "../../core/kernel/module.ts";
+import { type Planner, type PlanRevision, type RunOptions, type Step, Waiting } from "../../core/kernel/module.ts";
 import { type Caller, StopError } from "../../core/llm.ts";
 import type { Work } from "../../core/store.ts";
 import type { Id, Node, SceneContract, TimeRelation } from "../../core/types.ts";
@@ -41,10 +41,10 @@ export function outlineFor(outline: string, ending: string, chapter: string): st
 /**
  * 기획의 블록 순서. 다른 모듈이 끼우는 자리: state, clock, summaries(장기 기억)
  */
-export const PLAN_ORDER = ["static", "entities", "state", "threads", "clock", "summaries", "history", "outline", "original", "direction", "errors", "task"];
+export const PLAN_ORDER = ["static", "entities", "state", "threads", "clock", "summaries", "history", "outline", "original", "direction", "revise", "errors", "task"];
 
 /** 기획 (3부 4절). id 대신 이름으로 받아 코드가 되돌린다. 스레드는 번호(t3)로 지목한다 */
-export function planMessages(ctx: Ctx, opts: { direction?: string; chapter: string; index: number; errors?: string[]; mustClose?: boolean; factor?: number }): Assembled {
+export function planMessages(ctx: Ctx, opts: { direction?: string; chapter: string; index: number; errors?: string[]; mustClose?: boolean; factor?: number; revise?: PlanRevision }): Assembled {
   const { view } = ctx;
   const ents = [...view.entities.values()];
   const hist = history(ctx);
@@ -60,6 +60,13 @@ export function planMessages(ctx: Ctx, opts: { direction?: string; chapter: stri
     { id: "outline", zone: "volatile", role: "user", priority: 7, text: outline && !rewrite ? `# 아웃라인\n${outline}` : "" },
     { id: "original", zone: "volatile", role: "user", priority: 10, required: true, text: rewrite ? `# 원래 장면 (이 장면을 같은 자리에서 다시 쓴다)\n${ctx.original}` : "" },
     { id: "direction", zone: "volatile", role: "user", priority: 10, required: true, text: opts.direction ? `# 작가의 방향 메모\n${opts.direction}` : "" },
+    // 검수가 시나리오의 오류를 지목해 다시 기획할 때: 앞선 계약과 지목된 문제를 보여 준다
+    {
+      id: "revise", zone: "volatile", role: "user", priority: 10, required: true,
+      text: opts.revise
+        ? `# 고칠 계약 (이 계약으로 쓴 초안에서 시나리오의 문제가 드러났다)\n${contractBlock(ctx, opts.revise.contract).split("\n").slice(1).join("\n")}\n문제:\n${opts.revise.problems.map((p) => `- ${p}`).join("\n")}`
+        : "",
+    },
     { id: "errors", zone: "volatile", role: "user", priority: 10, required: true, text: opts.errors?.length ? `# 앞선 계약의 문제 (고쳐서 다시 낸다)\n${opts.errors.map((e) => `- ${e}`).join("\n")}` : "" },
     {
       id: "task", zone: "volatile", role: "user", priority: 10, required: true, text: `# 과업
@@ -85,7 +92,8 @@ ${rewrite
 - scenario는 이 장면의 시나리오다. 집필은 이 단계를 순서대로 본문으로 옮기고, 여기에 없는 큰 사건을 더하지 않는다. 그러니 장면이 시작하는 상황에서 맺는 지점까지 빠진 고리 없이 적는다. 첫 단계는 장면이 어디서 어떤 상황으로 시작하는지, 마지막 단계는 장면이 어디서 끝나는지다.
 - must의 일은 모두 scenario의 어느 단계에 들어 있어야 한다. mustNot의 일은 어느 단계에도 넣지 않는다.
 - scenario의 단계에는 사건과 행동, 드러나는 정보, 인물의 태도 변화를 적는다. 대사는 요지만 적고(예: '상대의 부탁을 돌려서 거절한다') 대사 문장을 지어 쓰지 않는다. 묘사나 문체도 적지 않는다.
-- closesChapter는 이 장면으로 챕터가 끝나면 true다.${opts.mustClose ? "\n- 이 챕터는 장면 수 상한에 닿았다. 이 장면으로 챕터를 마무리한다 (closesChapter: true)." : ""}${rewrite ? "" : `
+- closesChapter는 이 장면으로 챕터가 끝나면 true다.${opts.revise ? `
+- 위 '고칠 계약'을 고쳐서 다시 낸다. 그 계약으로 쓴 초안을 검수했더니 시나리오에 문제가 있었다. '문제'에 적힌 단계를 고치고, 그 때문에 앞뒤 단계가 달라져야 하면 함께 고친다. 문제가 없는 단계와 gist, cast, pov, must, mustNot은 바꿔야 할 까닭이 없으면 그대로 둔다. closesChapter는 고칠 계약과 같게 낸다.` : ""}${opts.mustClose ? "\n- 이 챕터는 장면 수 상한에 닿았다. 이 장면으로 챕터를 마무리한다 (closesChapter: true)." : ""}${rewrite ? "" : `
 - 한 챕터는 장면 여러 개(많아야 ${ctx.work.config.chapterMaxScenes}개)로 나눠 쓴다. 이 장면에는 아웃라인의 지금 챕터에서 아직 일어나지 않은 다음 항목 하나만 담고(짧은 항목이면 둘까지), 그 뒤 항목은 다음 장면에 남긴다. 남긴 항목이 이 장면에서 일어나지 않게 mustNot에 적는다. 챕터의 마지막 항목을 담은 장면에서만 closesChapter를 true로 한다.`}${!rewrite && !hist.text ? `
 - 이 장면은 이야기의 첫 장면이다. 사건에 들어가기 전에 시점 인물의 평소 처지와 장소, 이 이야기의 핵심 규칙 하나를 세우는 도입을 둔다. must의 첫 항목과 scenario의 첫 단계를 그 도입으로 적는다(예: '시점 인물이 평소 하던 일을 하며 이 세계에서 자신이 놓인 처지를 드러낸다').` : ""}`,
     },
@@ -110,7 +118,7 @@ export function nextSlot(work: Work, path: Node[]): { chapter: string; index: nu
 
 export async function plan(
   ctx: Ctx, caller: Caller,
-  slot: { chapter: string; index: number; direction?: string; length: SceneContract["length"]; mustClose?: boolean },
+  slot: { chapter: string; index: number; direction?: string; length: SceneContract["length"]; mustClose?: boolean; revise?: PlanRevision },
   opts: RunOptions, step: Step,
 ): Promise<SceneContract> {
   let errors: string[] | undefined;
@@ -176,7 +184,8 @@ export async function plan(
       id: newId("sc"),
       chapter: slot.chapter,
       index: slot.index,
-      closesChapter: raw.closesChapter || slot.mustClose || undefined,
+      // 고쳐 쓰는 계약은 챕터를 닫는지를 앞선 계약에서 물려받는다
+      closesChapter: slot.revise ? slot.revise.contract.closesChapter : raw.closesChapter || slot.mustClose || undefined,
       gist: raw.gist!,
       cast,
       pov,
@@ -199,7 +208,13 @@ export async function plan(
 
 /** 루프에 끼우는 기획자. 아웃라인 승인을 확인하고, 다음 장면의 자리를 정해 계약을 받는다 */
 export const planner: Planner = {
-  async plan({ work, caller, opts, step }, { ctx, path, rewriteOf, direction }) {
+  async plan({ work, caller, opts, step }, { ctx, path, rewriteOf, direction, revise }) {
+    // 시나리오를 고쳐 쓰기: 같은 자리의 계약을 다시 받는다. 아웃라인 승인은 앞선 계약 때 이미 확인했다
+    if (revise) {
+      const { chapter, index } = revise.contract;
+      opts.log(`\n[기획] ${chapter} ${index}번째 장면의 시나리오를 고쳐 씁니다`);
+      return plan(ctx, caller, { chapter, index, direction, length: work.config.length, revise }, opts, step);
+    }
     // 아웃라인 승인 게이트: 기획이 아웃라인을 읽을 때만. 비었으면 보지 않는다. 내용이 바뀌면 다시 승인을 받는다
     const outline = work.outlineHash();
     if (work.config.gates.outline && !rewriteOf && outline && work.approval("outline", outline) !== "approve") throw new Waiting("outline", outline);

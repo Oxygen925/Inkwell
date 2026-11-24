@@ -88,7 +88,7 @@ export interface WorkConfig {
 	title: string;
 	models: Record<'plan' | 'write' | 'review' | 'extract' | 'summarize', RoleModel> & Partial<Record<'draft', RoleModel>>;
 	length: { target: number; max: number };
-	limits: { continueMax: number; repairCalls: number; maxCalls: number; hardStreak: number };
+	limits: { continueMax: number; repairCalls: number; replanMax?: number; maxCalls: number; hardStreak: number };
 	statusAttrs: string[];
 	style: { enabled: boolean; window: number; offAfter: number; threshold: number; maxGuides: number };
 	rules: Record<string, string>;
