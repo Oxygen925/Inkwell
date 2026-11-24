@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DraftPick, StageId } from "../src/core/draft-flow.ts";
 import { runScenes } from "../src/core/loop.ts";
+import { mockScript } from "../src/core/mock.ts";
 import { initWork } from "../src/core/sample.ts";
 import { Work } from "../src/core/store.ts";
 import { Engine } from "../src/engine.ts";
@@ -34,8 +35,9 @@ const dump = (label: string, calls: { recipe: string; messages: { role: string; 
     const w0 = new Work(join(dir, "w"));
     w0.saveConfig({ ...w0.config, chapterMaxScenes: 2, gates: { contract: false, chapter: false, conflict: false, newEntity: false, outline: false } });
     const work = new Work(join(dir, "w"));
-    for (let i = 0; i < 2; i++) await runScenes(work, { count: 2, override: MOCK, log: () => {} });
-    const runs = readdirSync(work.p("runs")).sort();
+    // 실행 id는 초 단위 시각에 무작위 꼬리가 붙어 이름순이 실행 순서와 다를 수 있다. 돌린 순서대로 적는다
+    const runs: string[] = [];
+    for (let i = 0; i < 2; i++) runs.push((await runScenes(work, { count: 2, override: MOCK, log: () => {} })).id);
     runs.forEach((r, i) => dump(`run${i + 1}`, readCalls(work.p("runs", r, "calls.jsonl"))));
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -91,6 +93,40 @@ const dump = (label: string, calls: { recipe: string; messages: { role: string; 
   } finally {
     engine.closeAll();
     rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// 3) 검수가 지적을 낼 때에만 실리는 블록: 계약 오류(errors), 문단 재작성, 전체 재생성(avoid), 설정 재주입(reinforce), 같은 자리 다시 쓰기(original, direction)
+{
+  const dir = mkdtempSync(join(tmpdir(), "baseline-repair-"));
+  let reviews = 0;
+  const DRIFT = { rule: "voice.drift", quote: "7번 부표는 섬 북쪽 암초 근처야", entity: "강도현", message: "도현의 말투가 설정과 다르다" };
+  mockScript.review = () => {
+    reviews++;
+    const findings: unknown[] = [DRIFT];
+    // 첫 검수만 hard를 낸다: 문단 재작성으로 안 고쳐져 전체 재생성까지 간다
+    if (reviews === 1) findings.push({ rule: "contract.mustnot", quote: "그럼 아버지는 왜 거기를 적어 두셨을까요?", basis: ["n1"], message: "금지한 일이 일어났다" });
+    return JSON.stringify({ must: [{ id: "m1", status: "done", quote: "7번 부표는 섬 북쪽 암초 근처야" }], findings });
+  };
+  // 첫 기획은 읽지 못할 답을 내어 다시 기획하게 한다
+  mockScript.plan = () => {
+    delete mockScript.plan;
+    return "계약을 내지 못했습니다";
+  };
+  try {
+    initWork(join(dir, "w"), { sample: true });
+    const w0 = new Work(join(dir, "w"));
+    w0.saveConfig({ ...w0.config, gates: { contract: false, chapter: false, conflict: false, newEntity: false, outline: false } });
+    const work = new Work(join(dir, "w"));
+    const runs = [
+      (await runScenes(work, { count: 2, override: MOCK, log: () => {} })).id,
+      (await runScenes(work, { count: 1, reroll: "n_first", direction: "같은 사건을 더 차분하게", override: MOCK, log: () => {} })).id,
+    ];
+    runs.forEach((r, i) => dump(`repair${i + 1}`, readCalls(work.p("runs", r, "calls.jsonl"))));
+  } finally {
+    delete mockScript.review;
+    delete mockScript.plan;
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 
