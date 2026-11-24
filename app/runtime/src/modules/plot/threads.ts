@@ -4,7 +4,7 @@ import type { Ctx } from "../../core/assemble/assemble.ts";
 import type { Bible } from "../../core/bible.ts";
 import type { Work } from "../../core/store.ts";
 import type { Id } from "../../core/types.ts";
-import { computeState, openThreads, threadIdle, threadRefs } from "../memory/state.ts";
+import { computeState, openThreads, threadIdle, threadRefs } from "../../core/kernel/state.ts";
 
 /** 열린 줄기. 기획은 모두, 집필은 계약이 움직일 줄기만 */
 export function threadBlock(ctx: Ctx, only?: Id[]): string {

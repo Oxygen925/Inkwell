@@ -8,7 +8,7 @@ import type { Work } from "../../core/store.ts";
 import type { Id, Node, SceneContract, TimeRelation } from "../../core/types.ts";
 import { newId, nowIso, parseJsonObject } from "../../core/util.ts";
 import { clockBlock } from "../memory/facts.ts";
-import { clockOf, threadRefs } from "../memory/state.ts";
+import { clockOf, threadRefs } from "../../core/kernel/state.ts";
 import { summaryZone } from "../memory/summary.ts";
 import { threadBlock } from "./threads.ts";
 

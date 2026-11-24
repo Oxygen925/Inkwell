@@ -1,6 +1,29 @@
-// 루프와 모듈이 함께 쓰는 형. 실행 옵션, 단계 기록, 게이트 대기.
+// 모듈을 끼우는 자리. 코어는 모듈을 직접 부르지 않는다. 모듈이 여기에 자기 일을 등록하고, 루프와 조립기는 등록된 것만 부른다.
+// 무엇을 끼울지는 src/harness.ts가 정한다. 루프와 모듈이 함께 쓰는 형(실행 옵션, 단계 기록, 게이트 대기)도 여기 둔다.
 
 import type { GateKind, Id, NodeId, RoleModel, RunRecord, StepRecord, TraceEvent } from "../types.ts";
+import { provideState, type StateApi } from "./state.ts";
+
+/** 끼우는 모듈 하나. 맡는 일만 채운다 */
+export interface HarnessModule {
+  id: string;
+  /** 서사 상태 계산 (한 모듈만) */
+  state?: StateApi;
+}
+
+const installed = new Map<string, HarnessModule>();
+
+/** 모듈을 끼운다. 같은 모듈을 다시 끼우면 아무 일도 하지 않는다 */
+export function install(m: HarnessModule): void {
+  const prev = installed.get(m.id);
+  if (prev === m) return;
+  if (prev) throw new Error(`같은 이름의 모듈이 이미 끼워져 있습니다: ${m.id}`);
+  if (m.state) provideState(m.state, m.id);
+  installed.set(m.id, m);
+}
+
+/** 끼운 모듈 (끼운 순서) */
+export const modules = (): HarnessModule[] => [...installed.values()];
 
 export interface RunOptions {
   /** 쓸 장면 수. 0이면 따라잡기(추출·요약·챕터 마무리)만 한다 */

@@ -5,7 +5,8 @@ import type { Bible } from "../../core/bible.ts";
 import { buildNameMap } from "../../core/bible.ts";
 import { type Assembled, type Ctx, factLine, nameOf } from "../../core/assemble/assemble.ts";
 import type { Caller } from "../../core/llm.ts";
-import { clockOf, computeState, openThreads, type StateView, threadRefs } from "./state.ts";
+import type { StateView } from "../../core/kernel/state.ts";
+import { clockOf, computeState, openThreads, threadRefs } from "./state.ts";
 import type { Work } from "../../core/store.ts";
 import type {
   AddressRule, Entity, Fact, Id, Node, NodeId, Op, ReviewReason, RunRecord, SceneContract, StepRecord, StoryMoment, TimeRelation,

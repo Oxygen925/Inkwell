@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
+import "./harness.ts";
 import { loadBible } from "./core/bible.ts";
 import { draftToBible, validateDraft, writeDraftFiles } from "./modules/plot/draft.ts";
 import {
@@ -15,7 +16,7 @@ import { GATE_LABEL, readRun, runScenes } from "./core/kernel/loop.ts";
 import { reextractRequests } from "./modules/memory/catchup.ts";
 import { initWork } from "./core/sample.ts";
 import { reAddTags } from "./core/speech.ts";
-import { clockOf, computeState, threadIdle, threadRefs } from "./modules/memory/state.ts";
+import { clockOf, computeState, threadIdle, threadRefs } from "./core/kernel/state.ts";
 import { Work } from "./core/store.ts";
 import { choose, editNode, importManuscript, rewind } from "./core/tree.ts";
 import type { Decision, NodeId, Op, RoleModel, RunRecord, TraceEvent, WorkConfig } from "./core/types.ts";

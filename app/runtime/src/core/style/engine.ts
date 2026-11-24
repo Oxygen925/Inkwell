@@ -11,7 +11,7 @@ import { stripTags, type Stripped } from "../speech.ts";
 import type { Work } from "../store.ts";
 import type { AddressRule, CountNote, Fact, Finding, Id, Node, RunRecord, SceneContract, SpeechSpan, StepRecord } from "../types.ts";
 import { newId, nowIso, parseJsonObject, quoteInText } from "../util.ts";
-import { computeState } from "../../modules/memory/state.ts";
+import { computeState } from "../kernel/state.ts";
 import {
   DEFAULT_SEVERITY, GUIDE_TEXT, HONORIFIC_END, JUDGE_TEXT, LATIN_ALLOW, META, PARAGRAPH_DIALOGUE_LONE, PARAGRAPH_DIALOGUE_MIN,
   PARAGRAPH_NARRATION_MID, PARAGRAPH_NARRATION_MIN, PASSIVE_FIX, PASSIVE_RE, PLAIN_END, REVIEW_RULES, STYLE_NOTE_RULES, TELL_TYPES, TIME_JUMP,

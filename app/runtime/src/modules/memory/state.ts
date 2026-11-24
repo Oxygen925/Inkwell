@@ -3,35 +3,12 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import type { Bible } from "../../core/bible.ts";
+import type { StateApi, StateView } from "../../core/kernel/state.ts";
 import type { Work as Store } from "../../core/store.ts";
 import { hash, writeJsonAtomic } from "../../core/util.ts";
 import type {
   AddressRule, Decision, Disclosure, Entity, Fact, Id, Node, NodeId, Op, PlotThread, Presence, StateDelta, StoryMoment,
 } from "../../core/types.ts";
-
-export interface StateView {
-  entities: Map<Id, Entity>;
-  /** 현행 world 사실 (닫힌 것, 진술은 빠진다) */
-  facts: Fact[];
-  /** 현행 인물 진술 (standing claim) */
-  claims: Fact[];
-  /** 닫혔거나 거짓으로 밝혀진 사실 (이력) */
-  closed: Fact[];
-  presences: Map<NodeId, Presence>;
-  address: AddressRule[];
-  /** 결정을 기다리는 검토 연산 */
-  queue: (Op & { node: NodeId })[];
-  /** 경로에서 추출이 끝난 노드 */
-  extracted: Set<NodeId>;
-  threads: Map<Id, PlotThread>;
-  /** 이야기 시점들. 배열 순서가 이야기 안의 순서다 */
-  moments: StoryMoment[];
-  /** 노드 → 이야기 시점 */
-  placement: Map<NodeId, Id>;
-  disclosures: Disclosure[];
-  /** 결정으로 고친 값 */
-  patched: Map<Id, Decision["patch"]>;
-}
 
 export const BASE_MOMENT: StoryMoment = { id: "m_base", label: "이야기의 시작" };
 
@@ -328,3 +305,6 @@ export function clockOf(view: StateView, path: Node[]): { moment: StoryMoment; f
   const flashback = view.moments[view.moments.length - 1]?.id !== moment.id;
   return { moment, flashback, last: last?.id };
 }
+
+/** 코어의 상태 인터페이스에 끼우는 구현 */
+export const stateApi: StateApi = { compute: computeState, resolveDelta, knows, knownTo, threadRefs, threadIdle, openThreads, clockOf };

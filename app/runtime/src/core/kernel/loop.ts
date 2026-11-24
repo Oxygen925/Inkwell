@@ -14,11 +14,11 @@ import { importManuscript } from "../tree.ts";
 import type { GateKind, Node, NodeId, Role, RoleModel, RunRecord, SceneContract, StepRecord, TraceEvent } from "../types.ts";
 import { appendJsonl, newId, nowIso, writeJsonAtomic } from "../util.ts";
 import { catchUp, updateAfterAccept } from "../../modules/memory/catchup.ts";
-import { computeState, type StateView } from "../../modules/memory/state.ts";
 import { chapterSummary } from "../../modules/memory/summary.ts";
 import { nextSlot, plan } from "../../modules/plot/plan.ts";
 import { warnIdleThreads } from "../../modules/plot/threads.ts";
 import { type RunOptions, type Step, Waiting } from "./module.ts";
+import { computeState, type StateView } from "./state.ts";
 
 export function newRunId(): string {
   return `${new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14)}-${newId("r").slice(-4)}`;

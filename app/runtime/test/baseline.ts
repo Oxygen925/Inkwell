@@ -3,6 +3,7 @@
 //   bun test/baseline.ts <출력 파일>
 // 실제 모델은 부르지 않는다.
 
+import "../src/harness.ts";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

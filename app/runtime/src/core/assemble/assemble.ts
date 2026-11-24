@@ -8,7 +8,7 @@ import { reAddTags } from "../speech.ts";
 import type { Work } from "../store.ts";
 import type { AssemblyMeta, Fact, Id, Node, SceneContract, Summary } from "../types.ts";
 import { hash } from "../util.ts";
-import { type StateView, threadRefs } from "../../modules/memory/state.ts";
+import { type StateView, threadRefs } from "../kernel/state.ts";
 
 export interface Ctx {
   work: Work;

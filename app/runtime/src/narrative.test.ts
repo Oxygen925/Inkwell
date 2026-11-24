@@ -1,4 +1,5 @@
 // 서사 상태 확장 (진술·지식·스레드·시계·편집 정합), 조립(예산·계단식 창·초과 재조립), 게이트·재주입·피드백·보존 테스트
+import "./harness.ts";
 import { describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,7 +12,7 @@ import { readRun, runScenes, updateCoefficient } from "./core/kernel/loop.ts";
 import { MOCK_SCENE, mockScript } from "./core/mock.ts";
 import { initWork } from "./core/sample.ts";
 import { stripTags } from "./core/speech.ts";
-import { computeState, knows, threadRefs } from "./modules/memory/state.ts";
+import { computeState, knows, threadRefs } from "./core/kernel/state.ts";
 import { Work } from "./core/store.ts";
 import { editNode } from "./core/tree.ts";
 import type { Node, WorkConfig } from "./core/types.ts";

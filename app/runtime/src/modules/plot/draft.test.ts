@@ -1,3 +1,4 @@
+import "../../harness.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +8,7 @@ import type { Ctx } from "../../core/assemble/assemble.ts";
 import { writeMessages } from "../../core/assemble/recipes.ts";
 import { draftToBible, validateDraft, writeDraftFiles, type DraftContent } from "./draft.ts";
 import { defaultConfig, initWork } from "../../core/sample.ts";
-import { computeState } from "../memory/state.ts";
+import { computeState } from "../../core/kernel/state.ts";
 import { planMessages } from "./plan.ts";
 import { Work } from "../../core/store.ts";
 import type { SceneContract } from "../../core/types.ts";

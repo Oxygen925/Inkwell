@@ -1,3 +1,4 @@
+import "./harness.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,7 +11,7 @@ import { buildOps } from "./modules/memory/extract.ts";
 import { mockScript } from "./core/mock.ts";
 import { initWork } from "./core/sample.ts";
 import { reAddTags, stripTags } from "./core/speech.ts";
-import { computeState } from "./modules/memory/state.ts";
+import { computeState } from "./core/kernel/state.ts";
 import { Work } from "./core/store.ts";
 
 function sampleWork(): { work: Work; cleanup: () => void } {
