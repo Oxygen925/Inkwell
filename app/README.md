@@ -1,6 +1,8 @@
 # 서사 하네스 MVP (소설 모드)
 
-설계 문서 1~7부(`../harness-design*.md`)를 바탕으로 만든 소설 모드 MVP다. 로컬 전용이다.
+설계 문서(`../docs/`)를 바탕으로 만든 소설 모드 MVP다. 로컬 전용이다.
+
+설계 문서는 2026-11-24에 모듈별로 다시 묶었다. 아래 표의 "N부 M절"은 옛 번호이고, 새 위치는 `../docs/README.md`의 대응표에 있다.
 
 ```
 app/
@@ -9,7 +11,31 @@ app/
   works/     작품 폴더 (git 제외)
 ```
 
-`lab/`은 실험용으로 그대로 두었다. 런타임의 `src/core`는 `lab/src/harness` 프로토타입에서 복사해 키운 것이고, `src/llm`은 `lab/src/llm`의 복사본이다.
+`lab/`은 실험용으로 그대로 두었다. 런타임의 `src/core`와 `src/modules`는 `lab/src/harness` 프로토타입에서 복사해 키운 것이고, `src/llm`은 `lab/src/llm`의 복사본이다.
+
+## 코드 구조 (2026-11-24 모듈 분리)
+
+주요 기능을 모듈로 나누었다. 코어는 모듈을 import하지 않고, 모듈이 코어의 자리에 자기 일을 끼운다. 자세한 것은 `../docs/common/modules.md`에 있다.
+
+```
+runtime/src/
+  harness.ts        조립 뿌리. 끼울 모듈과 순서를 정한다
+  engine.ts server.ts cli.ts dev.ts
+  core/             공통
+    kernel/         모듈 등록, 상태 인터페이스, 루프의 뼈대
+    assemble/       조립기와 집필·검수의 조립
+    style/          교정 엔진(engine.ts)과 규칙 묶음 둘(rules-prose.ts 본문 생성용, rules-plot.ts 플롯·초안 글용)
+    store.ts bible.ts tree.ts speech.ts llm.ts …
+  modules/
+    memory/         장기 기억: 상태 계산, 추출, 요약, 사실 고르기, 설정 재주입
+    plot/           플롯 작성: 기획, 줄기, 작품 초안 만들기
+  llm/              백엔드 (SIWC, OpenAI 호환)
+runtime/test/
+  baseline.ts       지시문 기준선. 구조만 바꾼 작업 앞뒤로 돌려 모든 호출의 메시지가 같은지 본다
+```
+
+- 문체 교정은 공통에 있다. 규칙의 상세만 두 묶음으로 나누어 관리한다.
+- 구조를 바꾼 뒤에는 `bun test`, `bunx tsc --noEmit -p .`, `bun test/baseline.ts <파일>`(앞뒤 비교)을 돌린다.
 
 ## 실행
 

@@ -204,7 +204,7 @@ export const FEEDBACK_LABEL: Record<string, string> = {
 	'queue-decision': '검토 결정'
 };
 
-// ── 작품 초안 만들기 (runtime/src/core/draft-flow.ts의 view)
+// ── 작품 초안 만들기 (runtime/src/modules/plot/draft-flow.ts의 view)
 export type StageId = 'premise' | 'questions' | 'world' | 'characters' | 'relations' | 'plot' | 'style';
 export type PickTarget =
 	| { kind: 'answer' }

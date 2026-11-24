@@ -22,7 +22,7 @@
 	let chatText = $state('');
 	// 골라 다시 뽑기 (사용자 결정 2026-11-18): 살릴 항목의 키. 단계를 옮기거나 새로 만들면 비운다
 	let keep = $state<string[]>([]);
-	// 부분마다 다시 뽑을 수 있는 칸 (runtime/src/core/draft-flow.ts의 ITEM_FIELDS와 같다)
+	// 부분마다 다시 뽑을 수 있는 칸 (runtime/src/modules/plot/draft-flow.ts의 ITEM_FIELDS와 같다)
 	const ITEM_FIELDS: Record<string, string[]> = {
 		'questions.main': ['picks'],
 		'world.main': ['places', 'rules'],
