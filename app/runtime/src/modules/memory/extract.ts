@@ -1,16 +1,16 @@
 // 추출 (1부 5절). 본문에서 사실·진술·스레드·이야기 시점·호칭·비밀 공개를 뽑아 연산으로 바꾼다.
 // 응답은 구역마다 따로 읽는다. 한 구역이 깨져도 나머지는 쓴다. JSON 자체를 읽지 못하면 한 번 다시 묻는다.
 
-import type { Bible } from "./bible.ts";
-import { buildNameMap } from "./bible.ts";
-import { type Assembled, type Ctx, factLine, nameOf } from "./context.ts";
-import type { Caller } from "./llm.ts";
+import type { Bible } from "../../core/bible.ts";
+import { buildNameMap } from "../../core/bible.ts";
+import { type Assembled, type Ctx, factLine, nameOf } from "../../core/assemble/assemble.ts";
+import type { Caller } from "../../core/llm.ts";
 import { clockOf, computeState, openThreads, type StateView, threadRefs } from "./state.ts";
-import type { Work } from "./store.ts";
+import type { Work } from "../../core/store.ts";
 import type {
   AddressRule, Entity, Fact, Id, Node, NodeId, Op, ReviewReason, RunRecord, SceneContract, StepRecord, StoryMoment, TimeRelation,
-} from "./types.ts";
-import { newId, nowIso, normalizeQuote, parseJsonObject, quoteInText } from "./util.ts";
+} from "../../core/types.ts";
+import { newId, nowIso, normalizeQuote, parseJsonObject, quoteInText } from "../../core/util.ts";
 
 export interface ExtractRaw {
   entities?: { name?: string; kind?: string; quote?: string }[];

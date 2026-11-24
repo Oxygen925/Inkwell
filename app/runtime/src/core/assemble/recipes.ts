@@ -1,0 +1,134 @@
+// 코어가 맡는 과업의 조립: 집필 계열(write, continue, regenerate), 검수(review), 문단 재작성(rewrite).
+// 기획, 추출, 요약의 조립은 그 일을 맡은 모듈에 있다.
+
+import { clockBlock, mentionBlock, sceneFacts } from "../../modules/memory/facts.ts";
+import { reinforceBlock } from "../../modules/memory/reinforce.ts";
+import { summaryZone } from "../../modules/memory/summary.ts";
+import { threadBlock } from "../../modules/plot/threads.ts";
+import { styleGuides } from "../style/engine.ts";
+import { WRITING_RULES } from "../style/rules-prose.ts";
+import type { Fact, Id, SceneContract } from "../types.ts";
+import { addressBlock, type Assembled, assemble, type Block, contractBlock, type Ctx, factLine, fitLines, history, staticBlock } from "./assemble.ts";
+
+const TAG_RULE = `대사(큰따옴표)마다 여는 따옴표 바로 앞에 화자 표식을 붙인다. 형식은 [[화자>청자]]이다.
+- 이름은 출연진에 적힌 이름을 그대로 쓴다. 청자가 여럿이면 쉼표로 잇고, 모두에게 하는 말이면 '모두', 혼잣말이면 '혼잣말'이라고 쓴다.
+- 예: [[화자 이름>청자 이름]] "대사"
+- 표식 말고는 다른 메타 표기를 쓰지 않는다.`;
+
+// ────────────────────────────────────────── 과업별 조립
+
+/** 집필 계열의 공통 메시지 (write, continue, regenerate, rewrite) */
+export function writeMessages(ctx: Ctx, contract: SceneContract, opts: { avoid?: string[]; factor?: number } = {}): Assembled {
+  const hist = history(ctx);
+  const sum = summaryZone(ctx, hist.node?.id, { persist: true });
+  const sf = sceneFacts(ctx, contract, hist.node?.id);
+  const mb = mentionBlock(ctx, contract);
+  const rb = reinforceBlock(ctx, contract.cast);
+  const guides = styleGuides(ctx);
+  // 첫 장면은 독자가 이 세계와 인물을 처음 만나는 자리다. 설명을 줄이라는 기본 원칙에 밀려 도입이 빠지지 않게 범위를 정해 준다 (2026-11-20)
+  const where = hist.text
+    ? "직전 장면에 바로 이어지게 쓴다."
+    : "이야기의 첫 장면으로 쓴다. 독자는 이 세계와 인물을 처음 만난다. 사건으로 들어가기 전에 시점 인물이 누구이고 어디에 있으며 무엇을 원하거나 무엇에 막혀 있는지, 이 장면을 따라가는 데 필요한 세계의 규칙 한두 가지를 인물의 행동과 감각, 주변의 반응 속에서 세운다. 설정을 목록처럼 늘어놓지는 않지만, 독자가 따라오는 데 필요한 것은 빼지 않는다. 이 장면에서는 이것이 '설명을 줄인다'는 기본 원칙보다 앞선다.";
+  const task = ctx.original
+    ? `장면 계약대로, 아래 '원래 장면'과 같은 자리에서 같은 사건을 다른 버전으로 쓴다. 원래 장면의 문장을 옮기지 않는다. 원래 장면 뒤에 일어날 일은 쓰지 않는다. ${where}`
+    : `장면 계약대로 다음 장면 하나를 소설 본문으로 쓴다. ${where}`;
+  const factLines = sf.facts.map((f) => `- ${factLine(ctx.view, f)}`);
+  const sumLines = sum.text ? sum.text.split("\n").slice(1) : [];
+  const blocks: Block[] = [
+    { id: "static", zone: "static", role: "system", priority: 10, required: true, text: staticBlock(ctx) },
+    { id: "summaries", zone: "slow", role: "user", priority: 3, text: sum.text, fit: fitLines("# 지난 이야기", sumLines) },
+    { id: "history", zone: "history", role: "user", priority: 8, text: hist.text ? `# 직전 장면\n${hist.text}` : "", fit: (max) => ({ text: `# 직전 장면\n…${hist.text.slice(-(max - 12))}`, dropped: 0 }) },
+    { id: "scene-facts", zone: "volatile", role: "user", priority: 6, text: factLines.length ? `# 이 장면에 필요한 사실\n${factLines.join("\n")}` : "", fit: fitLines("# 이 장면에 필요한 사실", factLines, true) },
+    { id: "mentions", zone: "volatile", role: "user", priority: 5, text: mb.text },
+    { id: "clock", zone: "volatile", role: "user", priority: 4, text: clockBlock(ctx) },
+    { id: "threads", zone: "volatile", role: "user", priority: 4, text: threadBlock(ctx, contract.threads?.move ?? []) },
+    { id: "address", zone: "volatile", role: "user", priority: 8, text: addressBlock(ctx, contract.cast) },
+    { id: "reinforce", zone: "volatile", role: "user", priority: 7, text: rb.text },
+    { id: "guides", zone: "volatile", role: "user", priority: 2, text: guides.length ? `# 문체 교정 지침\n${guides.map((g) => `- ${g}`).join("\n")}` : "" },
+    { id: "contract", zone: "volatile", role: "user", priority: 10, required: true, text: contractBlock(ctx, contract) },
+    { id: "original", zone: "volatile", role: "user", priority: 10, required: true, text: ctx.original ? `# 원래 장면 (같은 자리를 다시 쓴다)\n${ctx.original}` : "" },
+    { id: "avoid", zone: "volatile", role: "user", priority: 10, required: true, text: opts.avoid?.length ? `# 피해야 할 것 (앞선 시도에서 나온 문제)\n${opts.avoid.map((a) => `- ${a}`).join("\n")}` : "" },
+    { id: "task", zone: "volatile", role: "user", priority: 10, required: true, text: `# 과업\n과업: write\n${task} 제목, 설명, 메모 없이 본문만 쓴다.\n${TAG_RULE}\n\n${WRITING_RULES}` },
+  ];
+  const { messages, assembly } = assemble(ctx, blocks, ctx.work.config.budget.outputWrite, opts.factor ?? 1, {
+    warnings: sum.warnings, window: hist.node?.id, stateAt: ctx.path[ctx.path.length - 1]?.id,
+  });
+  const facts = [...sf.facts, ...mb.facts.filter((f) => !sf.facts.some((x) => x.id === f.id))];
+  const meta = assembly.blocks.map((b) => ({ block: b.id, chars: b.tokens, dropped: b.dropped }));
+  return {
+    messages, refs: {}, meta, facts, assembly,
+    reassemble: (factor) => writeMessages(ctx, contract, { ...opts, factor: (opts.factor ?? 1) * factor }),
+  };
+}
+
+/** LLM 검수 (3부 6.2절, 7부 7절). 사실 목록, 계약, 출연 인물의 말투 기준, 초안만 본다 */
+export function reviewMessages(ctx: Ctx, contract: SceneContract, facts: Fact[], draftWithTags: string): Assembled {
+  const refs: Record<string, Id> = {};
+  const sys = staticBlock(ctx, { numberRules: refs, voice: false, majors: false });
+  const majors = ctx.bible.entities.filter((e) => e.major).map((e) => e.id);
+  const all = [
+    ...facts,
+    ...ctx.view.facts.filter((f) => majors.includes(f.subject) && (contract.cast.includes(f.subject) || contract.mentions?.includes(f.subject))),
+  ].filter((f, i, arr) => arr.findIndex((x) => x.id === f.id) === i);
+  const lines = all.map((f, i) => {
+    refs[`f${i + 1}`] = f.id;
+    return `- ${factLine(ctx.view, f, `f${i + 1}`)}`;
+  });
+  // voice.drift의 기준: 출연 인물의 설명 첫 문단과 예시 대사 (2부 7절)
+  const voices = contract.cast
+    .map((id) => {
+      const e = ctx.view.entities.get(id);
+      const note = ctx.bible.notes.find((n) => n.entity === id && !n.audience);
+      const ex = (ctx.bible.examples[id] ?? []).slice(0, 3);
+      if (!e || (!note && !ex.length)) return "";
+      return `- ${e.name}: ${note ? note.text.slice(0, 200) : ""}${ex.length ? ` / 예시 대사: ${ex.join(" / ")}` : ""}`;
+    })
+    .filter(Boolean);
+  const user = [
+    `# 사실 목록\n${lines.join("\n")}`,
+    addressBlock(ctx, contract.cast, refs),
+    voices.length ? `# 인물 말투 기준\n${voices.join("\n")}` : "",
+    contractBlock(ctx, contract),
+    `# 초안\n${draftWithTags}`,
+    `# 과업
+과업: review
+초안을 위 사실 목록, 세계 규칙, 호칭·말투, 인물 말투 기준, 장면 계약과 대조한다. 서술 문체는 style.tell 말고는 판정하지 않는다.
+JSON 하나로만 낸다.
+{
+  "must": [{"id": "m1", "status": "done 또는 missing", "quote": "done이면 그 일이 일어난 초안의 문장 그대로"}],
+  "findings": [{"rule": "fact.contradiction | world.rule | contract.mustnot | voice.register | voice.address | voice.drift | scene.continuity | style.tell", "quote": "문제가 된 초안의 문장 그대로", "basis": ["f3", "w1", "n1", "a1" 중 근거 번호"], "entity": "voice.drift면 그 인물 이름", "against": "scene.continuity면 어긋나는 초안의 다른 문장 그대로", "type": "style.tell이면 강조, 정보, 설명 중 하나", "message": "무엇이 어긋났는지 한 문장"}]
+}
+- style.tell은 서술이 독자에게 맡길 것을 대신 해 줄 때 낸다. 설명: 인물의 말이나 행동, 단서의 뜻을 화자가 풀어 짚는 문장. 강조: 이미 보여 준 것을 다시 세워 힘주는 문장(같은 단서나 숫자를 되풀이, 한 줄 문단으로 의미를 세움). 정보: 장면에 필요 없는 정보를 늘어놓거나 같은 배경 묘사를 장면 안에서 되풀이하는 문장. 근거 번호 없이 type을 적는다. 뚜렷한 것만, type마다 가장 두드러진 하나씩만 낸다.
+- voice.drift는 인물의 대사가 말투 기준(설명, 예시 대사)에서 뚜렷하게 벗어났을 때만 낸다. 근거 번호 대신 entity를 적는다.
+- scene.continuity는 초안 안에서 앞뒤가 어긋나거나, 본문에 설명 없이 상황이 바뀔 때 낸다. 동선과 이동 수단(걸어가던 인물이 차에 탔다는 서술 없이 차를 몰고 있음), 날씨(안개만 묘사된 장면에 앞에서 내린 적 없는 비나 빗물), 시간, 장소, 소지품, 누가 어디에 있는지가 해당한다.
+- scene.continuity는 너그럽게 읽지 않는다. '그럴 수도 있다'고 메워 읽어야 이어지는 비약이라면, 독자가 멈칫할 곳으로 보고 낸다. 바뀐 이유나 과정이 본문에 한 문장이라도 나와 있으면 내지 않는다.
+- scene.continuity의 quote에는 어긋남이 처음 드러나는 문장을 옮긴다. 빠진 과정이 있으면 그 과정이 있어야 했는데 없이 넘어간 첫 문장이다(예: 걷던 인물이 차에 탔다는 말 없이 처음 차 안에 있는 문장). 그 뒤에 이어지는 문장이 아니다. against에는 그와 맞지 않는 앞의 상황을 정한 문장을 옮긴다. 근거 번호 대신 against를 적는다.
+- quote와 against는 초안에서 글자 그대로 옮긴다. 화자 표식은 빼고 옮긴다.
+- 근거 번호가 없는 지적은 내지 않는다(voice.drift, scene.continuity, style.tell 제외). 문제가 없으면 findings를 빈 배열로 낸다.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  for (const m of contract.must) refs[m.id] = m.id;
+  for (const m of contract.mustNot) refs[m.id] = m.id;
+  return { messages: [{ role: "system", content: sys }, { role: "user", content: user }], refs, meta: [] };
+}
+
+/**
+ * 문단 재작성 (수리 2단). 바로 앞뒤 문단을 따로 보여 준다.
+ * 앞에서 이미 일어난 일을 고친 문단에 다시 넣어 겹치던 문제(2026-11-16 실사용)를 막는다
+ */
+export function rewriteTask(paragraph: string, problems: string[], around: { prev?: string; next?: string } = {}): string {
+  return [
+    around.prev ? `# 바로 앞 문단 (고치지 않는다)\n${around.prev}` : "",
+    `# 고칠 문단\n${paragraph}`,
+    around.next ? `# 바로 뒤 문단 (고치지 않는다)\n${around.next}` : "",
+    `# 문제\n${problems.map((p) => `- ${p}`).join("\n")}`,
+    `# 과업
+과업: rewrite
+위 '고칠 문단' 하나만 문제를 고쳐 다시 쓴다. 문단 밖의 내용은 쓰지 않는다. 대사의 화자 표식 형식은 그대로 지킨다. 고친 문단만 낸다.
+- 앞 문단과 그 앞에서 이미 일어난 일(이동, 탑승, 도착, 물건을 꺼내거나 넣기, 이미 한 말)을 고친 문단에 다시 쓰지 않는다.
+- 고친 문단이 바로 앞 문단, 바로 뒤 문단과 겹치거나 어긋나지 않게 잇는다.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}

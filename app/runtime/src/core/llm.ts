@@ -3,7 +3,7 @@
 
 import { createBackend, LLMError, type LLMBackend } from "../llm/index.ts";
 import type { Usage } from "../llm/types.ts";
-import type { Assembled } from "./context.ts";
+import type { Assembled } from "./assemble/assemble.ts";
 import { MockBackend } from "./mock.ts";
 import type { CallRecord, DraftRole, Role, RoleModel, RunRecord, StopReason } from "./types.ts";
 import { appendJsonl, newId, nowIso } from "./util.ts";

@@ -2,8 +2,8 @@
 // 단계마다 승인한 값을 모은 것이 DraftContent이고, 확정할 때 이것을 bible 파일로 바꾼다.
 
 import { join } from "node:path";
-import type { Id } from "./types.ts";
-import { writeTextAtomic } from "./util.ts";
+import type { Id } from "../../core/types.ts";
+import { writeTextAtomic } from "../../core/util.ts";
 
 export interface DraftFact {
   attr: string;

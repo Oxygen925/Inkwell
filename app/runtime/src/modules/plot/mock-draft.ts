@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { DraftContent } from "./draft.ts";
 
-const FIXTURE = resolve(import.meta.dir, "../../test/fixtures/haemudo-draft.json");
+const FIXTURE = resolve(import.meta.dir, "../../../test/fixtures/haemudo-draft.json");
 let cache: DraftContent | undefined;
 const fixture = (): DraftContent => (cache ??= JSON.parse(readFileSync(FIXTURE, "utf8")) as DraftContent);
 

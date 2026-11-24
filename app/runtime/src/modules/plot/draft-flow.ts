@@ -4,10 +4,10 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Assembled } from "./context.ts";
+import type { Assembled } from "../../core/assemble/assemble.ts";
 import { DRAFT_SYSTEM, STAGE_INPUT_LABEL, taskText } from "./draft-prompts.ts";
 import type { DraftBanned, DraftBeat, DraftChapter, DraftContent, DraftFact, DraftRegister, DraftRule } from "./draft.ts";
-import { nowIso, writeJsonAtomic } from "./util.ts";
+import { nowIso, writeJsonAtomic } from "../../core/util.ts";
 
 export const STAGES = ["premise", "questions", "world", "characters", "relations", "plot", "style"] as const;
 export type StageId = (typeof STAGES)[number];

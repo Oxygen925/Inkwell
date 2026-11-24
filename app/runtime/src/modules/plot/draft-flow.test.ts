@@ -4,17 +4,17 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadBible } from "./core/bible.ts";
-import { chatMessages, draftMessages, normalizeValue, shufflePicks, type DraftPick, type StageId } from "./core/draft-flow.ts";
-import { DRAFT_SYSTEM, DRAFT_TASKS, taskText } from "./core/draft-prompts.ts";
-import { mockScript } from "./core/mock.ts";
-import { defaultConfig } from "./core/sample.ts";
-import { Engine } from "./engine.ts";
+import { loadBible } from "../../core/bible.ts";
+import { chatMessages, draftMessages, normalizeValue, shufflePicks, type DraftPick, type StageId } from "./draft-flow.ts";
+import { DRAFT_SYSTEM, DRAFT_TASKS, taskText } from "./draft-prompts.ts";
+import { mockScript } from "../../core/mock.ts";
+import { defaultConfig } from "../../core/sample.ts";
+import { Engine } from "../../engine.ts";
 
 const root = mkdtempSync(join(tmpdir(), "draftflow-"));
 const engine = new Engine(root);
 const STATUS = defaultConfig("x").statusAttrs;
-const FIX = join(import.meta.dir, "..", "test", "fixtures");
+const FIX = join(import.meta.dir, "..", "..", "..", "test", "fixtures");
 afterAll(() => {
   engine.closeAll();
   rmSync(root, { recursive: true, force: true });
@@ -427,7 +427,7 @@ test("동시 작업: 서로 다른 단계를 함께 만들고, 하나만 멈출 
 });
 
 test("기획의 아웃라인: 지금 장까지만 싣고 뒤 장은 제목만, 반전과 결말은 마지막 장에서만 (2026-11-19)", async () => {
-  const { outlineFor } = await import("./core/context.ts");
+  const { outlineFor } = await import("./plan.ts");
   const outline = "# 줄거리 뼈대\n- 시작: 돌아온다\n\n# 1장 귀향\n- 배에서 내린다\n\n# 2장 침묵\n- 가게 주인이 숨긴다\n\n# 3장 진실\n- 범인이 드러난다";
   const ending = "# 반전과 결말\n- 반전: 범인은 가게 주인";
   const one = outlineFor(outline, ending, "ch1");
@@ -443,7 +443,7 @@ test("기획의 아웃라인: 지금 장까지만 싣고 뒤 장은 제목만, �
 });
 
 test("골라 다시 뽑기: 다시 만들 항목의 지금 값은 숨기고 버린 안 한 줄만 보여 준다 (2026-11-20)", async () => {
-  const { redoMessages } = await import("./core/draft-flow.ts");
+  const { redoMessages } = await import("./draft-flow.ts");
   const current = {
     pov: "에린의 1인칭",
     characters: [

@@ -5,7 +5,7 @@
 
 import { existsSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { isStage } from "./core/draft-flow.ts";
+import { isStage } from "./modules/plot/draft-flow.ts";
 import { Engine, HttpError } from "./engine.ts";
 
 const port = Number(process.env.HARNESS_PORT ?? 8787);

@@ -2,13 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readRun, runScenes } from "./loop.ts";
-import { mockScript } from "./mock.ts";
-import { initWork } from "./sample.ts";
-import { computeState } from "./state.ts";
-import { Work } from "./store.ts";
-import { choose, editNode, importManuscript, rewind } from "./tree.ts";
-import type { WorkConfig } from "./types.ts";
+import { readRun, runScenes } from "./core/kernel/loop.ts";
+import { mockScript } from "./core/mock.ts";
+import { initWork } from "./core/sample.ts";
+import { computeState } from "./modules/memory/state.ts";
+import { Work } from "./core/store.ts";
+import { choose, editNode, importManuscript, rewind } from "./core/tree.ts";
+import type { WorkConfig } from "./core/types.ts";
 
 const MOCK = { backend: "mock" as const, model: "mock" };
 

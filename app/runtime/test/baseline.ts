@@ -6,8 +6,8 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DraftPick, StageId } from "../src/core/draft-flow.ts";
-import { runScenes } from "../src/core/loop.ts";
+import type { DraftPick, StageId } from "../src/modules/plot/draft-flow.ts";
+import { runScenes } from "../src/core/kernel/loop.ts";
 import { mockScript } from "../src/core/mock.ts";
 import { initWork } from "../src/core/sample.ts";
 import { Work } from "../src/core/store.ts";

@@ -2,12 +2,12 @@
 // 다시 붙은 노드의 변경분은 원래 노드에서 읽을 때 가져오고, 노드 id를 지금 경로의 노드로 바꿔 읽는다 (1부 4.3절).
 
 import { existsSync, readFileSync } from "node:fs";
-import type { Bible } from "./bible.ts";
-import type { Work as Store } from "./store.ts";
-import { hash, writeJsonAtomic } from "./util.ts";
+import type { Bible } from "../../core/bible.ts";
+import type { Work as Store } from "../../core/store.ts";
+import { hash, writeJsonAtomic } from "../../core/util.ts";
 import type {
   AddressRule, Decision, Disclosure, Entity, Fact, Id, Node, NodeId, Op, PlotThread, Presence, StateDelta, StoryMoment,
-} from "./types.ts";
+} from "../../core/types.ts";
 
 export interface StateView {
   entities: Map<Id, Entity>;

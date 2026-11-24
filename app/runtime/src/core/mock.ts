@@ -1,7 +1,7 @@
 // 가짜 백엔드. 과업 줄("과업: write" 등)을 보고 정해진 응답을 돌려준다. 테스트와 구조 확인용.
 
 import type { BackendCapabilities, GenerateRequest, LLMBackend, ModelInfo, StreamEvent } from "../llm/types.ts";
-import { mockDraftReply, mockRedoReply } from "./mock-draft.ts";
+import { mockDraftReply, mockRedoReply } from "../modules/plot/mock-draft.ts";
 
 export const MOCK_SCENE = `새벽 다섯 시, 갈매기섬 등대의 회전등이 꺼졌다. 한서윤은 아버지의 일지를 품에 안고 계단을 내려왔다. 심장이 쿵쾅거렸다.
 

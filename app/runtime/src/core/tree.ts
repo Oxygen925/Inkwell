@@ -3,7 +3,7 @@
 // 다시 붙은 노드(sameAs)의 변경분은 읽을 때 원래 노드에서 가져온다. 요약·집계는 복사한다 (1부 4.3절, 4부 7절).
 
 import { readFileSync } from "node:fs";
-import { resolveDelta } from "./state.ts";
+import { resolveDelta } from "../modules/memory/state.ts";
 import { diffWithProblems, type Work } from "./store.ts";
 import type { Node, NodeId } from "./types.ts";
 import { newId, normText, nowIso } from "./util.ts";

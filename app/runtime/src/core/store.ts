@@ -3,13 +3,14 @@
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Bible, loadBible, loadDefaultBanned } from "./bible.ts";
+import { DEFAULT_BANNED_FILE } from "./style/rules-prose.ts";
 import type {
   Approval, AssemblyCheckpoint, CountNote, Decision, FeedbackEvent, Head, JudgeNote, Mark, Node, NodeId, PlanCheckNote, ReinforceNote,
   SceneContract, StateDelta, Summary, WorkConfig,
 } from "./types.ts";
 import { appendJsonl, hash, normText, readJsonl, writeJsonAtomic, writeTextAtomic } from "./util.ts";
 
-const DEFAULT_BANNED = resolve(import.meta.dir, "default-banned.txt");
+const DEFAULT_BANNED = DEFAULT_BANNED_FILE;
 
 type Defaults = Pick<WorkConfig, "gates" | "chapterMaxScenes" | "queueMax" | "budget" | "threads" | "reinforce" | "retention">;
 

@@ -1,45 +1,8 @@
 // 작품 초안의 단계별 생성 지시 (8부 4절, 11.4~11.5절, 12절). 뻔한 조합 점검과 obvious 칸은 뺐다 (사용자 결정 2026-11-19).
 // 한 작품에 맞추지 않는다. 지시와 예에는 견본 작품(haemudo)의 고유한 낱말을 넣지 않는다.
 
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { WRITING_RULES } from "./context.ts";
+import { DRAFT_WRITING_BASICS, PROSE_BLOCK } from "../../core/style/rules-plot.ts";
 import type { StageId } from "./draft-flow.ts";
-
-// ── 하네스 기본 집필 장치를 초안에도 건다 (사용자 지적 2026-11-18: 기초적인 하네스가 적용 안 된 느낌)
-
-/** 기본 금지 표현(정규식)을 사람이 읽는 꼴로 바꾼다. 예: "피식\s?웃" → "피식 웃", "(?:가|나)" → "가/나" */
-export function readableBanned(src: string): string[] {
-  return src
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith("#"))
-    .map((l) =>
-      l
-        .replace(/\\s\??/g, " ")
-        .replace(/\(\?:([^()]*)\)/g, (_, alt: string) => alt.split("|").join("/"))
-        .replace(/[\\^$]/g, "")
-        .trim(),
-    );
-}
-const DEFAULT_BANNED_FILE = resolve(import.meta.dir, "default-banned.txt");
-const BANNED_LIST = existsSync(DEFAULT_BANNED_FILE) ? readableBanned(readFileSync(DEFAULT_BANNED_FILE, "utf8")) : [];
-
-/** 집필 원칙의 한 구역(소제목 줄부터 다음 소제목 앞까지)을 꺼낸다 */
-function rulesSection(title: string): string {
-  const lines = WRITING_RULES.split("\n");
-  const i = lines.indexOf(title);
-  if (i < 0) return "";
-  const out: string[] = [];
-  for (const l of lines.slice(i + 1)) {
-    if (!l.startsWith("- ")) break;
-    out.push(l);
-  }
-  return out.join("\n");
-}
-
-/** 본문 집필 원칙에서 화자 표식처럼 집필 과업에만 쓰는 말을 뺀다 */
-const PROSE_RULES = WRITING_RULES.replace(/^# 기본 집필 원칙[^\n]*\n/, "").replace(" 이때도 대사 앞에 화자 표식을 붙인다.", "");
 
 /** 모든 단계에 붙는 원칙. 11.4절(사용자 확인)과 11.5절(사용자 결정 2026-11-16)을 일반화한 것 */
 export const DRAFT_SYSTEM = `너는 소설가와 함께 작품의 설정집을 만드는 보조 작가다. 한 번에 한 단계씩 만들고, 작가가 고르고 고친 뒤 승인한다. 전제와 질문 다음의 단계는 작가가 정한 순서로 만들므로, 어느 단계가 먼저 승인되어 있을 수도, 아직 없을 수도 있다.
@@ -60,14 +23,7 @@ export const DRAFT_SYSTEM = `너는 소설가와 함께 작품의 설정집을 �
 - 후보를 낼 때는 서로 뚜렷이 다른 것을 3개 낸다. 같은 생각을 말만 바꾼 것은 후보가 아니다. 첫 번째를 정답처럼 다듬고 나머지를 들러리로 두지 않는다.
 - 모든 글은 한국어로 쓴다.
 
-# 글쓰기 기본 (설정의 모든 글. 하네스의 본문 집필 원칙과 같다)
-${rulesSection("문장과 낱말")}
-- 번역투를 쓰지 않는다: 그녀, ~에 대해, ~로부터, ~에 의해, (생각·감정·의문 따위)를 가지다, ~지 않을 수 없었다. 이중 피동(~되어지다, ~지게 되다)도 쓰지 않는다.
-${BANNED_LIST.length ? `- 다음 상투 표현은 어느 글에도 쓰지 않는다: ${BANNED_LIST.join(", ")}` : ""}`;
-
-/** 예시 장면, 대사, 문체 예문에 붙는다. 본문 모델이 이 글들을 기준으로 삼으므로 본문과 같은 원칙으로 쓴다 */
-const PROSE_BLOCK = `# 본문 집필 원칙 (예시와 문체 예문은 본문의 기준이 된다. 본문과 같은 원칙으로 쓴다)
-${PROSE_RULES}`;
+${DRAFT_WRITING_BASICS}`;
 
 const FACT = `{"attr": "속성 이름", "value": "값"}`;
 

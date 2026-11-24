@@ -2,15 +2,17 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { loadBible, type Bible } from "./bible.ts";
-import { planMessages, writeMessages, type Ctx } from "./context.ts";
+import { loadBible, type Bible } from "../../core/bible.ts";
+import type { Ctx } from "../../core/assemble/assemble.ts";
+import { writeMessages } from "../../core/assemble/recipes.ts";
 import { draftToBible, validateDraft, writeDraftFiles, type DraftContent } from "./draft.ts";
-import { defaultConfig, initWork } from "./sample.ts";
-import { computeState } from "./state.ts";
-import { Work } from "./store.ts";
-import type { SceneContract } from "./types.ts";
+import { defaultConfig, initWork } from "../../core/sample.ts";
+import { computeState } from "../memory/state.ts";
+import { planMessages } from "./plan.ts";
+import { Work } from "../../core/store.ts";
+import type { SceneContract } from "../../core/types.ts";
 
-const FIX = resolve(import.meta.dir, "../../test/fixtures");
+const FIX = resolve(import.meta.dir, "../../../test/fixtures");
 const STATUS = defaultConfig("x").statusAttrs;
 const haemudo = (): DraftContent => JSON.parse(readFileSync(join(FIX, "haemudo-draft.json"), "utf8"));
 

@@ -5,16 +5,17 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync }
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { loadBible } from "./core/bible.ts";
-import { draftToBible, validateDraft, writeDraftFiles } from "./core/draft.ts";
+import { draftToBible, validateDraft, writeDraftFiles } from "./modules/plot/draft.ts";
 import {
   assembleDraft, CHAT_TASK, chatMessages, isStage, REDO_TASK, redoMessages, STAGE_LABEL, DraftError, draftMessages, DraftStore, draftTask, normalizeValue, shufflePicks, STAGE_PARTS, type StageId,
-} from "./core/draft-flow.ts";
-import { describeOp } from "./core/extract.ts";
+} from "./modules/plot/draft-flow.ts";
+import { describeOp } from "./modules/memory/extract.ts";
 import { Caller, StopError } from "./core/llm.ts";
-import { GATE_LABEL, readRun, reextractRequests, runScenes } from "./core/loop.ts";
+import { GATE_LABEL, readRun, runScenes } from "./core/kernel/loop.ts";
+import { reextractRequests } from "./modules/memory/catchup.ts";
 import { initWork } from "./core/sample.ts";
 import { reAddTags } from "./core/speech.ts";
-import { clockOf, computeState, threadIdle, threadRefs } from "./core/state.ts";
+import { clockOf, computeState, threadIdle, threadRefs } from "./modules/memory/state.ts";
 import { Work } from "./core/store.ts";
 import { choose, editNode, importManuscript, rewind } from "./core/tree.ts";
 import type { Decision, NodeId, Op, RoleModel, RunRecord, TraceEvent, WorkConfig } from "./core/types.ts";

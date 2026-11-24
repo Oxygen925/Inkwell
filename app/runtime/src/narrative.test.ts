@@ -3,17 +3,18 @@ import { describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LLMError } from "../llm/types.ts";
-import { type Ctx, summaryZone, writeMessages } from "./context.ts";
-import { buildOps } from "./extract.ts";
-import { readRun, runScenes, updateCoefficient } from "./loop.ts";
-import { MOCK_SCENE, mockScript } from "./mock.ts";
-import { initWork } from "./sample.ts";
-import { stripTags } from "./speech.ts";
-import { computeState, knows, threadRefs } from "./state.ts";
-import { Work } from "./store.ts";
-import { editNode } from "./tree.ts";
-import type { Node, WorkConfig } from "./types.ts";
+import { LLMError } from "./llm/types.ts";
+import type { Ctx } from "./core/assemble/assemble.ts";
+import { summaryZone } from "./modules/memory/summary.ts";
+import { buildOps } from "./modules/memory/extract.ts";
+import { readRun, runScenes, updateCoefficient } from "./core/kernel/loop.ts";
+import { MOCK_SCENE, mockScript } from "./core/mock.ts";
+import { initWork } from "./core/sample.ts";
+import { stripTags } from "./core/speech.ts";
+import { computeState, knows, threadRefs } from "./modules/memory/state.ts";
+import { Work } from "./core/store.ts";
+import { editNode } from "./core/tree.ts";
+import type { Node, WorkConfig } from "./core/types.ts";
 
 const MOCK = { backend: "mock" as const, model: "mock" };
 type Cfg = Partial<Omit<WorkConfig, "gates">> & { gates?: Partial<WorkConfig["gates"]> };
@@ -34,7 +35,7 @@ describe("예전 작품 호환", () => {
   test("예전 형식(가져온 변경분을 바꿔 적은 것, source 없는 사실)의 작품을 읽는다", () => {
     const dir = mkdtempSync(join(tmpdir(), "harness-legacy-"));
     try {
-      cpSync(join(import.meta.dir, "../../test/fixtures/legacy"), dir, { recursive: true });
+      cpSync(join(import.meta.dir, "../test/fixtures/legacy"), dir, { recursive: true });
       const work = new Work(dir);
       expect(work.config.budget.contextLimit).toBe(128000);
       expect(work.config.gates.outline).toBe(false);

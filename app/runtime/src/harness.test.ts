@@ -2,15 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseBanned } from "./bible.ts";
-import { rewriteTask } from "./context.ts";
-import { runChecks } from "./checks.ts";
-import { buildOps, runScenes } from "./loop.ts";
-import { mockScript } from "./mock.ts";
-import { initWork } from "./sample.ts";
-import { reAddTags, stripTags } from "./speech.ts";
-import { computeState } from "./state.ts";
-import { Work } from "./store.ts";
+import { parseBanned } from "./core/bible.ts";
+import { rewriteTask } from "./core/assemble/recipes.ts";
+import { runChecks } from "./core/style/engine.ts";
+import { runScenes } from "./core/kernel/loop.ts";
+import { buildOps } from "./modules/memory/extract.ts";
+import { mockScript } from "./core/mock.ts";
+import { initWork } from "./core/sample.ts";
+import { reAddTags, stripTags } from "./core/speech.ts";
+import { computeState } from "./modules/memory/state.ts";
+import { Work } from "./core/store.ts";
 
 function sampleWork(): { work: Work; cleanup: () => void } {
   const dir = mkdtempSync(join(tmpdir(), "harness-"));
