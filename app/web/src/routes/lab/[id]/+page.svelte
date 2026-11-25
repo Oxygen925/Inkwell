@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { api, type LabChoice, type LabCount, type LabNote, type LabView } from '#lib/api.ts';
+	import { api, type LabChoice, type LabCount, type LabNote, type LabSummary, type LabView } from '#lib/api.ts';
 
 	const id = $derived(page.params.id ?? '');
 	const base = $derived(`/lab/${encodeURIComponent(id)}`);
@@ -15,10 +15,14 @@
 	let leftEl = $state<HTMLElement>();
 	let rightEl = $state<HTMLElement>();
 	let busy = $state(false);
+	// 집계는 평가 화면의 응답에 없다. 남은 쌍이 있으면 물어본 뒤에 읽는다 (안마다 센 것을 보면 던진 표의 좌우를 알 수 있다)
+	let summary = $state<LabSummary>();
 
 	const pair = $derived(view?.pairs[index]);
 	const unvoted = $derived(view?.pairs.filter((p) => !p.vote).length ?? 0);
 	const missing = $derived(view ? view.status.total - view.status.done : 0);
+	// 아직 평가가 남은 쌍: 표를 안 던진 쌍과 아직 만들지 않은 쌍
+	const pending = $derived(unvoted + missing);
 	const tagLabel = $derived(new Map(view?.tags.map((t) => [t.key, t.label]) ?? []));
 
 	const copy = (n?: LabNote): LabNote => ({ tags: [...(n?.tags ?? [])], marks: [...(n?.marks ?? [])] });
@@ -43,6 +47,7 @@
 	$effect(() => {
 		void id;
 		view = undefined;
+		summary = undefined;
 		notePair = '';
 		index = 0;
 		load().then(() => {
@@ -58,6 +63,19 @@
 		return () => clearTimeout(t);
 	});
 
+	async function loadSummary() {
+		try {
+			summary = await api.get<LabSummary>(`${base}/summary`);
+		} catch (e) {
+			error = (e as Error).message;
+		}
+	}
+	function openSummary() {
+		tab = 'summary';
+		// 남은 쌍이 없으면 바로 읽는다. 이미 본 집계는 새로 고친다
+		if (!pending || summary) loadSummary();
+	}
+
 	function go(i: number) {
 		if (!view || i < 0 || i >= view.pairs.length) return;
 		index = i;
@@ -69,7 +87,7 @@
 		if (!view) return;
 		const calls = missing * 2;
 		const real = view.model.backend !== 'mock';
-		if (real && !confirm(`실제 모델(${view.model.backend} · ${view.model.model})을 ${calls}번 부릅니다. 계속할까요?`)) return;
+		if (real && !confirm(`실제 모델(${view.model.backend} · ${view.model.model})을 적어도 ${calls}번 부릅니다. 응답이 잘리면 이어 쓰는 호출이 더 듭니다. 계속할까요?`)) return;
 		error = '';
 		try {
 			await api.post(`${base}/generate`);
@@ -100,7 +118,7 @@
 			const next = pairs.findIndex((p, i) => i > here && !p.vote);
 			const any = next >= 0 ? next : pairs.findIndex((p) => !p.vote);
 			if (any >= 0) go(any);
-			else notice = '모든 쌍에 표를 던졌습니다. 집계 탭에서 결과를 볼 수 있습니다.';
+			else notice = missing > 0 ? `만든 쌍에는 모두 표를 던졌습니다. 아직 만들지 않은 쌍이 ${missing}개 있습니다.` : '모든 쌍에 표를 던졌습니다. 집계 탭에서 결과를 볼 수 있습니다.';
 		} catch (e) {
 			error = (e as Error).message;
 		}
@@ -132,7 +150,8 @@
 	function onkey(e: KeyboardEvent) {
 		if (tab !== 'vote' || !pair || e.ctrlKey || e.metaKey || e.altKey) return;
 		const t = e.target as HTMLElement | null;
-		if (t && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(t.tagName)) return;
+		// 글자를 넣는 칸에서만 비킨다. 문제 표시의 체크박스나 단추에 초점이 있어도 숫자 키는 표다
+		if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t.tagName === 'INPUT' && (t as HTMLInputElement).type !== 'checkbox'))) return;
 		const choice = ({ '1': 'left', '2': 'right', '3': 'same', '4': 'neither' } as Record<string, LabChoice>)[e.key];
 		if (choice) vote(choice);
 		else if (e.key === 'ArrowLeft') go(index - 1);
@@ -141,8 +160,8 @@
 
 	const paras = (s: string) => s.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
 	const CHOICE: Record<LabChoice, string> = { left: '왼쪽이 낫다', right: '오른쪽이 낫다', same: '비슷하다', neither: '둘 다 나쁘다' };
-	const rows = (s: LabView['summary']): [string, LabCount][] => [['전체', s.overall], ...Object.entries(s.byGenre)];
-	const tagRows = (s: LabView['summary']) =>
+	const rows = (s: LabSummary): [string, LabCount][] => [['전체', s.overall], ...Object.entries(s.byGenre)];
+	const tagRows = (s: LabSummary) =>
 		(view?.tags ?? []).map((t) => ({ label: t.label, a: s.tags.a[t.key] ?? 0, b: s.tags.b[t.key] ?? 0 })).filter((r) => r.a || r.b);
 </script>
 
@@ -155,7 +174,7 @@
 		<h1>{view.title}</h1>
 		<p class="muted">
 			{view.a.name} 대 {view.b.name} · {view.model.backend === 'mock' ? 'mock' : `${view.model.backend} · ${view.model.model}`} ·
-			{view.fixtures.map((x) => x.genre).join(', ')} · 쌍 {view.status.done}/{view.status.total} · 표 {view.summary.voted}
+			{view.fixtures.map((x) => x.genre).join(', ')} · 쌍 {view.status.done}/{view.status.total} · 표 {view.voted}
 		</p>
 
 		<div class="bar">
@@ -165,7 +184,7 @@
 			{:else if missing > 0}
 				<button class="primary" onclick={generate}>{view.status.done ? '남은 글 만들기' : '글 만들기'} (호출 {missing * 2}번)</button>
 				<span class="muted small">
-					{view.model.backend === 'mock' ? '가짜 응답으로 만듭니다.' : '실제 모델을 부릅니다.'} 보여 주는 글은 검사와 수리를 거치지 않은 초안입니다.
+					{view.model.backend === 'mock' ? '가짜 응답으로 만듭니다.' : '실제 모델을 부릅니다. 응답이 잘리면 호출이 더 듭니다.'} 보여 주는 글은 검사와 수리를 거치지 않은 초안입니다.
 				</span>
 			{/if}
 		</div>
@@ -176,7 +195,7 @@
 
 		<nav>
 			<button class:on={tab === 'vote'} onclick={() => (tab = 'vote')}>평가{unvoted ? ` (남은 쌍 ${unvoted})` : ''}</button>
-			<button class:on={tab === 'summary'} onclick={() => (tab = 'summary')}>집계</button>
+			<button class:on={tab === 'summary'} onclick={openSummary}>집계</button>
 			<button class:on={tab === 'variants'} onclick={() => (tab = 'variants')}>두 안</button>
 		</nav>
 
@@ -238,10 +257,19 @@
 				<p class="muted small">숫자 키 1~4로 표를 던지고, ← →로 쌍을 옮깁니다. 표시한 문제와 구절은 표와 함께 저장됩니다. 표는 다시 던질 수 있습니다.</p>
 			{/if}
 		{:else if tab === 'summary'}
-			{@const s = view.summary}
-			{#if unvoted}
-				<p class="notice">아직 표를 안 던진 쌍이 {unvoted}개 있습니다. 집계를 먼저 보면 남은 평가가 한쪽으로 기울 수 있습니다.</p>
-			{/if}
+			{#if !summary}
+				{#if pending}
+					<p class="notice">
+						아직 표를 안 던졌거나 만들지 않은 쌍이 {pending}개 있습니다. 집계에는 안마다 받은 표와 표시한 구절이 나와서, 지금 보면 이미 본 쌍에서 어느 쪽이 어느 안이었는지 알게 됩니다. 남은
+						평가가 한쪽으로 기울 수 있습니다.
+					</p>
+					<button onclick={loadSummary}>그래도 지금 보기</button>
+				{:else}
+					<p class="muted">집계를 읽는 중입니다.</p>
+				{/if}
+			{:else}
+			{@const s = summary}
+			<p class="muted small">쌍 {s.pairs}개 가운데 표 {s.voted}개, 그중 승패가 갈린 표 {s.decisive}개입니다.</p>
 			<p class={s.verdict.winner ? 'verdict win' : 'verdict'}>
 				{s.verdict.note}
 				{#if s.verdict.winner}앞선 안: <b>{s.verdict.winner === 'a' ? view.a.name : view.b.name}</b>{/if}
@@ -292,6 +320,7 @@
 				이 결과는 기본값에 자동으로 반영되지 않습니다. 옮길 만하다고 보면 기본 집필 원칙(runtime/src/core/style/rules-prose.ts)을 직접 고칩니다. 표시한 문제는
 				{[...tagLabel.values()].length}가지 규칙 이름에 맞춰 두어, 어느 검사나 지침을 손볼지 가리킵니다.
 			</p>
+			{/if}
 		{:else}
 			<h2>두 안에서 다른 줄</h2>
 			<div class="two">

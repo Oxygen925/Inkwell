@@ -195,6 +195,8 @@ async function labApi(req: Request, rest: string[]): Promise<Response> {
   const id = rest[0]!;
   const action = rest.slice(1).join("/");
   if (m === "GET" && !action) return json(lab.view(id));
+  // 집계는 평가 화면의 응답과 따로 준다 (안마다 센 것이 던진 표와 나란히 있으면 좌우가 드러난다)
+  if (m === "GET" && action === "summary") return json(lab.summary(id));
   if (m !== "POST") throw new HttpError(404, "없는 경로입니다");
   switch (action) {
     case "generate":

@@ -158,6 +158,7 @@ export class Lab {
       defaults: { rules: WRITING_RULES },
       fixtures: LAB_FIXTURES.map((f) => ({ id: f.id, genre: f.genre, title: f.title, scenes: f.scenes.map((s) => ({ id: s.id, label: s.label })) })),
       tags: LAB_TAGS,
+      adopt: { votes: ADOPT_MIN_VOTES, genres: ADOPT_MIN_GENRES },
       experiments,
     };
   }
@@ -251,7 +252,8 @@ export class Lab {
           job.done++;
         }
       } catch (e) {
-        job.error = e instanceof Error ? e.message : String(e);
+        // 사용자가 멈춘 것은 오류로 적지 않는다
+        if (!job.abort!.signal.aborted) job.error = e instanceof Error ? e.message : String(e);
       } finally {
         job.running = false;
       }
@@ -292,7 +294,10 @@ export class Lab {
     return vote;
   }
 
-  /** 집계. 어느 쌍에서 어느 쪽이 어느 변형이었는지는 싣지 않는다 */
+  /**
+   * 집계. 쌍마다의 좌우는 싣지 않지만, 안마다의 표와 표시한 구절을 자기가 던진 표와 맞춰 보면 좌우를 알 수 있다.
+   * 그래서 평가 화면의 응답(view)과 따로 두고, 화면은 남은 쌍이 있으면 물어본 뒤에 부른다.
+   */
   summary(id: string) {
     const pairs = this.pairs(id);
     const votes = this.votes(id);
@@ -312,26 +317,28 @@ export class Lab {
     }
     const lead = (side: "a" | "b") => Object.values(byGenre).filter((g) => g[side] > g[side === "a" ? "b" : "a"]).length;
     const voted = votes.size;
+    // 기준에는 승패가 갈린 표만 센다. '비슷하다'와 '둘 다 나쁘다'는 어느 안의 근거도 아니다
+    const decisive = overall.a + overall.b;
     const ahead = overall.a > overall.b && lead("a") >= ADOPT_MIN_GENRES && !lead("b") ? "a" : overall.b > overall.a && lead("b") >= ADOPT_MIN_GENRES && !lead("a") ? "b" : undefined;
     // 표가 모자라면 앞선 쪽이 있어도 고르지 않는다
-    const winner = voted >= ADOPT_MIN_VOTES ? ahead : undefined;
+    const winner = decisive >= ADOPT_MIN_VOTES ? ahead : undefined;
     const list = (m: Map<string, number>) => [...m.entries()].sort((x, z) => z[1] - x[1]).map(([text, n]) => ({ text, n }));
     return {
-      pairs: pairs.length, voted, overall, byGenre, tags, marks: { a: list(marks.a), b: list(marks.b) },
+      pairs: pairs.length, voted, decisive, overall, byGenre, tags, marks: { a: list(marks.a), b: list(marks.b) },
       verdict: {
-        enough: voted >= ADOPT_MIN_VOTES,
+        enough: decisive >= ADOPT_MIN_VOTES,
         winner,
         note:
-          voted < ADOPT_MIN_VOTES
-            ? `표가 ${voted}개입니다. 기본값에 옮기기에는 적습니다 (기준 ${ADOPT_MIN_VOTES}개).`
+          decisive < ADOPT_MIN_VOTES
+            ? `승패가 갈린 표가 ${decisive}개입니다 (던진 표 ${voted}개). 기본값에 옮기기에는 적습니다 (기준 ${ADOPT_MIN_VOTES}개).`
             : winner
-              ? `표 ${voted}개, ${ADOPT_MIN_GENRES}개 이상의 장르에서 같은 쪽이 앞섭니다.`
-              : `표는 ${voted}개지만 장르마다 결과가 갈리거나 차이가 없습니다.`,
+              ? `승패가 갈린 표 ${decisive}개, ${ADOPT_MIN_GENRES}개 이상의 장르에서 같은 쪽이 앞섭니다.`
+              : `승패가 갈린 표는 ${decisive}개지만 장르마다 결과가 갈리거나 차이가 없습니다.`,
       },
     };
   }
 
-  /** 평가 화면이 받는 것. 쌍은 왼쪽·오른쪽으로만 보여 주고, 표도 본 쪽 기준으로 돌려준다 */
+  /** 평가 화면이 받는 것. 쌍은 왼쪽·오른쪽으로만 보여 주고, 표도 본 쪽 기준으로 돌려준다. 안 기준으로 센 것은 하나도 싣지 않는다 */
   view(id: string) {
     const exp = this.get(id);
     const votes = this.votes(id);
@@ -355,7 +362,8 @@ export class Lab {
           vote: v && { choice: (v.winner === p.left ? "left" : v.winner === other ? "right" : v.winner) as Choice, left: v[p.left], right: v[other] },
         };
       }),
-      summary: this.summary(id),
+      // 집계는 여기에 싣지 않는다. 안마다의 표와 표시가 던진 표와 나란히 있으면 그 쌍의 좌우가 드러난다. 따로 묻는다(summary)
+      voted: votes.size,
     };
   }
 }

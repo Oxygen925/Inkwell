@@ -145,6 +145,12 @@
 			<p class="muted small">
 				쌍 {scenes * f.repeats}개, 집필 호출 {calls}번입니다. 실험을 만드는 것만으로는 모델을 부르지 않습니다. 글은 실험 화면에서 따로 만듭니다.
 			</p>
+			{#if scenes && scenes * f.repeats < data.adopt.votes}
+				<p class="muted small">
+					집계가 한쪽을 앞선 안으로 내세우려면 승패가 갈린 표가 {data.adopt.votes}개 있어야 합니다. 이 설정은 쌍이 {scenes * f.repeats}개라서 거기에 닿지 못합니다. 장면마다 쌍을
+					늘리면 닿을 수 있습니다.
+				</p>
+			{/if}
 			{#if same}<p class="muted small">두 안의 집필 원칙이 같습니다. 한쪽을 고쳐야 만들 수 있습니다.</p>{/if}
 			<button class="primary" disabled={!f.title.trim() || same || !scenes || (f.backend !== 'mock' && !f.model.trim())}>실험 만들기</button>
 		</form>

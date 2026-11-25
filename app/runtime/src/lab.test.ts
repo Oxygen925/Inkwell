@@ -101,6 +101,12 @@ describe("문체 실험", () => {
       expect(v[other]).toEqual({ tags: ["style.tell/설명"], marks: [] });
       // 화면에는 본 쪽 기준으로 돌려준다
       expect(l.view(exp.id).pairs[0]!.vote).toEqual({ choice: "left", left: v[first.left], right: v[other] });
+      // 평가 화면의 응답에는 안 기준으로 센 것이 없다. 집계가 던진 표와 나란히 실리면 그 쌍의 좌우가 드러난다
+      const after = l.view(exp.id);
+      expect(Object.keys(after).sort()).toEqual(["a", "b", "created", "diff", "fixtures", "id", "model", "pairs", "repeats", "status", "tags", "title", "voted"]);
+      expect(Object.keys(after.a)).toEqual(["name", "rules"]);
+      expect(after.voted).toBe(1);
+      expect(JSON.stringify(after.pairs)).not.toContain("winner");
       // 같은 쌍에 다시 던지면 나중 것이 앞선다
       l.vote(exp.id, { pair: first.id, choice: "right" });
       const s = l.summary(exp.id);
@@ -126,6 +132,11 @@ describe("문체 실험", () => {
       // 표 9개: 모자라다
       for (const p of raw.slice(0, 9)) pick(p, "b");
       expect(l.summary(exp.id).verdict).toMatchObject({ enough: false, winner: undefined });
+      // '비슷하다'와 '둘 다 나쁘다'는 기준에 세지 않는다. 표가 12개여도 승패가 갈린 표는 9개다
+      l.vote(exp.id, { pair: raw[9]!.id, choice: "same" });
+      l.vote(exp.id, { pair: raw[10]!.id, choice: "neither" });
+      l.vote(exp.id, { pair: raw[11]!.id, choice: "same" });
+      expect(l.summary(exp.id)).toMatchObject({ voted: 12, decisive: 9, verdict: { enough: false, winner: undefined } });
       // 표 12개, 모든 장르에서 B
       for (const p of raw.slice(9)) pick(p, "b");
       const s = l.summary(exp.id);
@@ -166,6 +177,28 @@ describe("문체 실험", () => {
       expect(l.view(exp.id).status.error).toBeUndefined();
       // 다 만든 뒤에는 더 부르지 않는다
       expect(l.start(exp.id)).toEqual({ started: false, total: 0 });
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("사용자가 멈추면 오류로 적지 않고, 만든 쌍은 남는다", async () => {
+    const { lab: l, root, cleanup } = lab();
+    try {
+      const exp = make(l);
+      let n = 0;
+      mockScript.write = () => {
+        if (++n === 3) l.stop(exp.id);
+        return "글.";
+      };
+      await generate(l, exp.id);
+      expect(n).toBe(3);
+      expect(rawPairs(root, exp.id)).toHaveLength(1);
+      const st = l.view(exp.id).status;
+      expect(st).toMatchObject({ running: false, done: 1, total: 6 });
+      expect(st.error).toBeUndefined();
+      await generate(l, exp.id);
+      expect(rawPairs(root, exp.id)).toHaveLength(6);
     } finally {
       cleanup();
     }

@@ -305,6 +305,8 @@ export interface LabOverview {
 	defaults: { rules: string; model: LabModel };
 	fixtures: { id: string; genre: string; title: string; scenes: { id: string; label: string }[] }[];
 	tags: LabTag[];
+	/** 채택 기준: 승패가 갈린 표의 수, 같은 안이 앞서야 하는 장르의 수 */
+	adopt: { votes: number; genres: number };
 	experiments: {
 		id: string;
 		title: string;
@@ -346,6 +348,8 @@ export interface LabCount {
 export interface LabSummary {
 	pairs: number;
 	voted: number;
+	/** 승패가 갈린 표 (A나 B를 고른 표) */
+	decisive: number;
 	overall: LabCount;
 	byGenre: Record<string, LabCount>;
 	tags: { a: Record<string, number>; b: Record<string, number> };
@@ -365,5 +369,6 @@ export interface LabView {
 	status: { running: boolean; done: number; total: number; error?: string };
 	tags: LabTag[];
 	pairs: LabPair[];
-	summary: LabSummary;
+	/** 표를 던진 쌍의 수. 집계는 여기에 없다 (따로 묻는다) */
+	voted: number;
 }
