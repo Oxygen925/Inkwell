@@ -76,9 +76,13 @@ app/runtime/src/
   - 장기 기억이 끼우는 것: summaries, scene-facts, mentions, clock, reinforce
   - 플롯이 끼우는 것: threads
 - 기획(`plan`)의 표는 플롯 모듈에 있다 (`plan.ts`의 `PLAN_ORDER`).
-  `static, entities, state, threads, clock, summaries, history, outline, original, direction, errors, task`
-  - 플롯이 만드는 것: static, entities, threads, history, outline, original, direction, errors, task (static과 history는 코어의 함수를 쓴다)
-  - 장기 기억이 끼우는 것: state, clock, summaries
+  `static, entities, extras, state, threads, clock, summaries, history, outline, original, direction, revise, errors, task`
+  - 플롯이 만드는 것: static, entities, threads, history, outline, original, direction, revise, errors, task (static과 history는 코어의 함수를 쓴다)
+  - 장기 기억이 끼우는 것: extras(엑스트라 명부), state, clock, summaries
+- 아웃라인 갱신(`outline-update`)의 표도 플롯 모듈에 있다 (`outline-update.ts`의 `OUTLINE_UPDATE_ORDER`).
+  `static, state, threads, summaries, outline, task`
+  - 플롯이 만드는 것: static, threads, outline, task
+  - 장기 기억이 끼우는 것: state, summaries (지난 이야기는 방금 닫힌 장의 장면까지 싣고 우선순위를 높게 둔다)
 
 규칙은 다음과 같다.
 

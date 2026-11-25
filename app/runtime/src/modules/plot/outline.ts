@@ -7,6 +7,8 @@ import type { Node } from "../../core/types.ts";
 
 const HEAD = /^#\s*(\d+)\s*장/;
 const ITEM = /^\s*[-*]\s+(.+)$/;
+/** 장 머리가 아닌 머리 줄 (HEAD를 먼저 본 뒤에 쓴다) */
+const OTHER_HEAD = /^#+\s/;
 
 /** 항목을 견줄 때의 모양. 계약의 covers에도 이 모양으로 적는다 (번호가 아니라 글이라, 작가가 아웃라인의 순서를 바꿔도 기록이 어긋나지 않는다) */
 export const normItem = (s: string): string => s.replace(/\s+/g, " ").trim();
@@ -61,14 +63,18 @@ export function outlineView(outline: string, ending: string, chapter: string, pr
 
   const leftover: string[] = [];
   let n = 0;
+  // 장 안에 장 머리가 아닌 머리(# 메모 같은)가 나오면, 그 아래의 줄은 항목으로 보지 않는다 (그 장에 딸린 글로 둔다)
+  let plain = false;
   for (const l of lines) {
     const m = l.match(HEAD);
     if (m) {
       n = Number(m[1]);
+      plain = false;
       continue;
     }
+    if (OTHER_HEAD.test(l)) plain = true;
     const it = l.match(ITEM)?.[1];
-    if (!it || n < 1 || n >= cur || progress.untracked.has(n)) continue;
+    if (!it || plain || n < 1 || n >= cur || progress.untracked.has(n)) continue;
     const key = normItem(it);
     if (!progress.done.has(key) && !leftover.includes(key)) leftover.push(key);
   }
@@ -88,19 +94,22 @@ export function outlineView(outline: string, ending: string, chapter: string, pr
   };
   let curItems = 0;
   n = 0;
+  plain = false;
   for (const l of lines) {
     const m = l.match(HEAD);
     if (m) {
       n = Number(m[1]);
+      plain = false;
       if (n >= cur) putCarried();
       out.push(n > cur ? `${l} (뒤 장. 제목만)` : n < cur ? `${l} (지난 장. 실제로 일어난 일은 요약을 따른다)` : l);
       if (n === cur && progress.untracked.has(n)) out.push("(이 장에는 맡은 항목을 적지 않은 장면이 있다. 번호가 붙은 항목이 이미 일어났는지는 요약과 직전 장면으로 판단한다)");
       continue;
     }
+    if (OTHER_HEAD.test(l)) plain = true;
     if (n === 0) out.push(l);
     else if (n === cur) {
       const it = l.match(ITEM)?.[1];
-      if (!it) out.push(l);
+      if (!it || plain) out.push(l);
       else {
         curItems++;
         out.push(progress.done.has(normItem(it)) ? `- (끝남) ${normItem(it)}` : numbered(it));
@@ -136,17 +145,24 @@ export interface OutlineChapter {
 export function outlineChapters(outline: string): { lines: string[]; chapters: OutlineChapter[] } {
   const lines = outline.replace(/\r\n?/g, "\n").split("\n");
   const chapters: OutlineChapter[] = [];
+  // 장 머리가 아닌 머리(# 메모 같은)를 만나면 그 장의 항목은 거기서 끝난다. 그 아래의 줄은 갱신이 건드리지 않는다
+  let open = false;
   lines.forEach((l, i) => {
     const m = l.match(HEAD);
+    const prev = chapters[chapters.length - 1];
     if (m) {
-      const prev = chapters[chapters.length - 1];
-      if (prev) prev.end = i;
+      if (prev && open) prev.end = i;
       chapters.push({ num: Number(m[1]), head: l, at: i, end: lines.length, items: [] });
+      open = true;
+      return;
+    }
+    if (OTHER_HEAD.test(l)) {
+      if (prev && open) prev.end = i;
+      open = false;
       return;
     }
     const it = l.match(ITEM)?.[1];
-    const cur = chapters[chapters.length - 1];
-    if (it && cur) cur.items.push({ line: i, text: normItem(it) });
+    if (it && prev && open) prev.items.push({ line: i, text: normItem(it) });
   });
   return { lines, chapters };
 }

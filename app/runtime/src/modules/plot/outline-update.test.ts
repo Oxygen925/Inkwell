@@ -10,7 +10,7 @@ import { initWork } from "../../core/sample.ts";
 import { Work } from "../../core/store.ts";
 import { editNode } from "../../core/tree.ts";
 import type { WorkConfig } from "../../core/types.ts";
-import { applyOutlineEdit, outlineUpdateView } from "./outline.ts";
+import { applyOutlineEdit, outlineChapters, outlineUpdateView, outlineView } from "./outline.ts";
 import { outlineUpdates } from "./outline-update.ts";
 
 const MOCK = { backend: "mock" as const, model: "mock" };
@@ -65,6 +65,18 @@ describe("아웃라인 갱신을 줄에 끼워 넣기", () => {
     expect(applyOutlineEdit(OUTLINE, 2, { changes: [], drops: [] })).toBe(OUTLINE);
     // 버리는 것은 지난 장의 줄만이다
     expect(applyOutlineEdit(OUTLINE, 1, { changes: [], drops: ["두 사람이 부표로 간다"] })).toBe(OUTLINE);
+  });
+
+  test("장 머리가 아닌 머리 아래의 줄은 항목이 아니다: 번호가 붙지 않고, 갱신이 지우지 않는다", () => {
+    const withMemo = `${OUTLINE}\n# 메모\n- 작가가 적어 둔 줄\n`;
+    // 4장의 항목을 갈아도 메모는 그대로다
+    expect(applyOutlineEdit(withMemo, 2, { changes: [{ chapter: 4, items: ["도현이 섬에 남는다"] }], drops: [] })).toBe(withMemo.replace("- 도현이 섬을 떠난다", "- 도현이 섬에 남는다"));
+    expect(outlineChapters(withMemo).chapters.find((c) => c.num === 4)!.items.map((x) => x.text)).toEqual(["도현이 섬을 떠난다"]);
+    // 기획에서는 그 장에 딸린 글로 그대로 싣고 번호를 붙이지 않는다. 다음 장으로 넘기지도 않는다
+    const v = outlineView(withMemo, "", "ch4");
+    expect(v.text).toContain("# 메모\n- 작가가 적어 둔 줄");
+    expect(Object.values(v.items)).not.toContain("작가가 적어 둔 줄");
+    expect(Object.values(outlineView(withMemo, "", "ch5", { done: new Set(["도현이 섬을 떠난다"]), untracked: new Set() }).items)).not.toContain("작가가 적어 둔 줄");
   });
 
   test("갱신 호출에 보여 주는 아웃라인: 지난 장은 제목만, 뒤 장은 항목까지, 끝나지 않은 항목은 번호를 붙여 따로", () => {
@@ -169,14 +181,24 @@ describe("아웃라인 갱신 (2026-11-25)", () => {
     const { work, cleanup } = sampleWork();
     try {
       await run(work, 4); // 1장 닫힘, 2장 두 장면(닫힘), 3장 첫 장면
-      const calls = outlineUpdates(work).length;
-      expect(calls).toBe(2);
+      expect(outlineUpdates(work)).toHaveLength(2);
       const before = outline(work);
       mockScript.outline = () => JSON.stringify({ changes: [{ chapter: 3, items: ["쓰는 중인 장을 고친다"], reason: "고치면 안 된다" }, { chapter: 4, items: ["뒤 장을 고친다"], reason: "옛 장을 다시 마무리했다" }] });
       editNode(work, work.path()[0]!.id, "작가가 고친 첫 장면이다. 서윤은 등대에 있었다.");
       await run(work, 0);
       expect(outline(work)).toBe(before);
-      expect(outlineUpdates(work)).toHaveLength(calls);
+      expect(outlineUpdates(work)).toHaveLength(2);
+
+      // 갱신 기록이 없어도 마찬가지다: 1장의 챕터 요약을 지워 따라잡기가 1장을 다시 마무리하게 한다.
+      // 닫는 장면이 경로의 마지막 장면이 아니므로 갱신은 돌지 않는다 (돌면 4장이 바뀐다)
+      writeFileSync(work.p("plan", "outline-updates.jsonl"), "", "utf8");
+      const sums = work.p("memory", "summaries.jsonl");
+      const kept = readFileSync(sums, "utf8").split("\n").filter(Boolean).filter((l) => !(JSON.parse(l).level === "chapter" && JSON.parse(l).chapter === "ch1"));
+      writeFileSync(sums, `${kept.join("\n")}\n`, "utf8");
+      const again = await run(new Work(work.dir), 0);
+      expect(callsOf(work, again.id, "chapter-summary")).toHaveLength(1);
+      expect(callsOf(work, again.id, "outline-update")).toHaveLength(0);
+      expect(outline(work)).toBe(before);
     } finally {
       cleanup();
     }
