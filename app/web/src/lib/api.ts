@@ -93,6 +93,8 @@ export interface WorkConfig {
 	style: { enabled: boolean; window: number; offAfter: number; threshold: number; maxGuides: number };
 	rules: Record<string, string>;
 	gates: { contract: boolean; chapter: boolean; conflict: boolean; newEntity: boolean; outline: boolean };
+	/** 챕터를 닫을 때 뒤 장의 아웃라인을 자동으로 고친다. false면 끈다. 없으면 켠 것이다 */
+	outlineUpdate?: boolean;
 	chapterMaxScenes: number;
 	queueMax: number;
 	budget: {

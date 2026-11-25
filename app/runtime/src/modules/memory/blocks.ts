@@ -63,6 +63,12 @@ const planSummaries: BlockProvider = ({ ctx, window }) => {
   return { zone: "slow", role: "user", priority: 3, text: sum.text, warnings: sum.warnings };
 };
 
+/** 아웃라인 갱신에는 방금 닫힌 장의 장면까지 모두 싣는다(원문 창이 없다). 이 호출의 주 입력이라 우선순위를 높게 둔다 */
+const updateSummaries: BlockProvider = ({ ctx }) => {
+  const sum = summaryZone(ctx);
+  return { zone: "slow", role: "user", priority: 9, text: sum.text, warnings: sum.warnings };
+};
+
 /** 기획에 줄마다 싣는 엑스트라 수. 넘으면 나머지는 이름만 싣는다 (이름은 cast 검증과 겹치는 이름 막기에 필요하다) */
 export const EXTRAS_PLAN_MAX = 20;
 
@@ -90,4 +96,7 @@ export const memoryBlocks: { recipe: string; id: string; provide: BlockProvider 
   { recipe: "plan", id: "state", provide: planState },
   { recipe: "plan", id: "clock", provide: planClock },
   { recipe: "plan", id: "summaries", provide: planSummaries },
+  // 아웃라인 갱신(플롯 모듈의 과업): 주요 인물의 현재 상태와 지난 이야기 전체
+  { recipe: "outline-update", id: "state", provide: planState },
+  { recipe: "outline-update", id: "summaries", provide: updateSummaries },
 ];

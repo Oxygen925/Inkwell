@@ -119,6 +119,13 @@
 </section>
 
 <section>
+	<h3>아웃라인</h3>
+	<label title="챕터가 닫힐 때마다 지금까지의 이야기와 뒤 장의 항목을 견줘, 맞지 않게 된 항목을 고칩니다. 아직 쓰기 시작하지 않은 장만 고치고, 줄거리 뼈대와 결말은 건드리지 않습니다. 바꾸기 전의 판과 까닭은 bible 탭의 아웃라인 아래에 남습니다. 아웃라인 승인 게이트가 켜져 있어도 이 갱신은 멈추지 않습니다">
+		<input type="checkbox" checked={c.outlineUpdate !== false} onchange={(e) => (c.outlineUpdate = e.currentTarget.checked)} /> 챕터를 닫을 때 뒤 장의 아웃라인을 자동으로 고침 (호출 1개)
+	</label>
+</section>
+
+<section>
 	<h3>장면과 한도</h3>
 	<div class="grid">
 		<label>목표 글자 <input type="number" bind:value={c.length.target} /></label>

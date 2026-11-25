@@ -7,6 +7,7 @@ import { join, resolve, sep } from "node:path";
 import "./harness.ts";
 import { loadBible } from "./core/bible.ts";
 import { draftToBible, validateDraft, writeDraftFiles } from "./modules/plot/draft.ts";
+import { outlineUpdates } from "./modules/plot/outline-update.ts";
 import {
   assembleDraft, CHAT_TASK, chatMessages, isStage, REDO_TASK, redoMessages, STAGE_LABEL, DraftError, draftMessages, DraftStore, draftTask, normalizeValue, shufflePicks, STAGE_PARTS, type StageId,
 } from "./modules/plot/draft-flow.ts";
@@ -355,9 +356,17 @@ export class Engine {
   readOutline(id: string) {
     return this.open(id).outline();
   }
-  writeOutline(id: string, text: string) {
+  /** 자동 갱신 기록 (최근 것부터). 바꾸기 전의 아웃라인 전체는 싣지 않는다 */
+  outlineUpdateLog(id: string, limit = 10) {
+    return outlineUpdates(this.open(id)).slice(-limit).reverse().map(({ before: _before, ...u }) => u);
+  }
+  /** base는 편집기가 열 때 읽은 글이다. 그 사이에 아웃라인이 바뀌었으면(자동 갱신) 덮어쓰지 않는다 */
+  writeOutline(id: string, text: string, base?: string) {
     this.assertIdle(id);
-    writeTextAtomic(this.open(id).p("plan", "outline.md"), text.replace(/\r\n?/g, "\n"));
+    const work = this.open(id);
+    const norm = (s: string) => s.replace(/\r\n?/g, "\n");
+    if (base !== undefined && norm(work.outline()) !== norm(base)) throw new HttpError(409, "편집기를 연 뒤에 아웃라인이 바뀌었습니다(자동 갱신일 수 있습니다). 아웃라인을 다시 열어 확인한 뒤 고치세요");
+    writeTextAtomic(work.p("plan", "outline.md"), norm(text));
   }
 
   // ── 작품 초안 만들기 (8부)

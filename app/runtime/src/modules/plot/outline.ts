@@ -120,6 +120,87 @@ export function outlineView(outline: string, ending: string, chapter: string, pr
   };
 }
 
+// ────────────────────────────────────────── 아웃라인 갱신이 쓰는 것 (outline-update.ts)
+
+export interface OutlineChapter {
+  num: number;
+  /** 장 머리 줄 */
+  head: string;
+  /** 머리 줄의 위치와, 이 장이 끝나는 줄(다음 머리 줄이나 글의 끝) */
+  at: number;
+  end: number;
+  items: { line: number; text: string }[];
+}
+
+/** 아웃라인을 줄과 장으로 읽는다. 장 머리가 없으면 chapters가 비어 있다 */
+export function outlineChapters(outline: string): { lines: string[]; chapters: OutlineChapter[] } {
+  const lines = outline.replace(/\r\n?/g, "\n").split("\n");
+  const chapters: OutlineChapter[] = [];
+  lines.forEach((l, i) => {
+    const m = l.match(HEAD);
+    if (m) {
+      const prev = chapters[chapters.length - 1];
+      if (prev) prev.end = i;
+      chapters.push({ num: Number(m[1]), head: l, at: i, end: lines.length, items: [] });
+      return;
+    }
+    const it = l.match(ITEM)?.[1];
+    const cur = chapters[chapters.length - 1];
+    if (it && cur) cur.items.push({ line: i, text: normItem(it) });
+  });
+  return { lines, chapters };
+}
+
+/** 갱신 호출에 보여 주는 아웃라인과, 지난 장에서 끝나지 않은 항목의 번호(x1) → 글 */
+export function outlineUpdateView(outline: string, closed: number, editable: Set<number>, progress: OutlineProgress): { text: string; leftover: Record<string, string> } {
+  const { lines, chapters } = outlineChapters(outline);
+  const out: string[] = lines.slice(0, chapters[0]?.at ?? lines.length);
+  const leftover: Record<string, string> = {};
+  for (const c of chapters) {
+    if (c.num > closed || progress.untracked.has(c.num)) continue;
+    for (const it of c.items) if (!progress.done.has(it.text) && !Object.values(leftover).includes(it.text)) leftover[`x${Object.keys(leftover).length + 1}`] = it.text;
+  }
+  let put = false;
+  const putLeftover = () => {
+    if (put || !Object.keys(leftover).length) return;
+    put = true;
+    out.push("", "# 지난 장에서 끝나지 않은 항목 (다음 장의 기획에 넘어온 항목으로 그대로 실린다)", ...Object.entries(leftover).map(([ref, t]) => `- [${ref}] ${t}`), "");
+  };
+  for (const c of chapters) {
+    if (c.num <= closed) {
+      out.push(`${c.head} (지난 장)`);
+      continue;
+    }
+    putLeftover();
+    out.push(`${c.head} (${editable.has(c.num) ? "고칠 수 있다" : "이미 쓰기 시작한 장. 고치지 않는다"})`, ...c.items.map((it) => `- ${it.text}`), "");
+  }
+  putLeftover();
+  return { text: out.join("\n").replace(/\n{3,}/g, "\n\n").trim(), leftover };
+}
+
+/**
+ * 갱신을 아웃라인의 줄에 끼워 넣는다. 바꾸는 장은 첫 항목 줄부터 마지막 항목 줄까지를 새 항목으로 갈고(그 사이의 항목 아닌 줄은 사라진다),
+ * 버리는 항목은 지난 장(closed까지)에서 그 줄만 지운다. 나머지 줄은 그대로다
+ */
+export function applyOutlineEdit(outline: string, closed: number, edit: { changes: { chapter: number; items: string[] }[]; drops: string[] }): string {
+  const { lines, chapters } = outlineChapters(outline);
+  /** 줄 start부터 count줄을 put으로 간다. 뒤에서부터 적용한다 */
+  const ops: { start: number; count: number; put: string[] }[] = [];
+  for (const ch of edit.changes) {
+    const c = chapters.find((x) => x.num === ch.chapter);
+    if (!c) continue;
+    const put = ch.items.map((t) => `- ${t}`);
+    if (c.items.length) ops.push({ start: c.items[0]!.line, count: c.items[c.items.length - 1]!.line - c.items[0]!.line + 1, put });
+    else ops.push({ start: c.at + 1, count: 0, put });
+  }
+  for (const c of chapters) {
+    if (c.num > closed) continue;
+    for (const it of c.items) if (edit.drops.includes(it.text)) ops.push({ start: it.line, count: 1, put: [] });
+  }
+  for (const op of ops.sort((a, z) => z.start - a.start)) lines.splice(op.start, op.count, ...op.put);
+  return lines.join("\n");
+}
+
 /** 기획에 싣는 아웃라인의 글만 */
 export const outlineFor = (outline: string, ending: string, chapter: string, progress?: OutlineProgress): string => outlineView(outline, ending, chapter, progress).text;
 

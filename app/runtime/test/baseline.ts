@@ -167,7 +167,8 @@ const dump = (label: string, calls: { recipe: string; messages: { role: string; 
     );
     const work = new Work(join(dir, "w"));
     const run = await runScenes(work, { count: 4, override: MOCK, log: () => {} });
-    dump("outline1", readCalls(work.p("runs", run.id, "calls.jsonl")).filter((c) => c.recipe === "plan"));
+    // 챕터가 닫힐 때의 아웃라인 갱신 호출도 함께 적는다 (2026-11-25)
+    dump("outline1", readCalls(work.p("runs", run.id, "calls.jsonl")).filter((c) => c.recipe === "plan" || c.recipe === "outline-update"));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

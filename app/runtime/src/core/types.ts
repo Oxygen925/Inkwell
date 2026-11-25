@@ -379,6 +379,8 @@ export interface WorkConfig {
   statusAttrs: string[];
   /** 게이트 (3부 10.4절). 끄면 기다리지 않는다 */
   gates: { contract: boolean; chapter: boolean; conflict: boolean; newEntity: boolean; outline: boolean };
+  /** 챕터를 닫을 때마다 뒤 장의 아웃라인을 지금까지의 이야기에 맞춰 고친다 (2026-11-25 사용자 결정: 자동 적용하고 기록). false면 끈다. 없으면 켠 것이다 */
+  outlineUpdate?: boolean;
   /** 챕터 하나의 장면 수 상한. 넘으면 기획에 챕터를 닫으라고 한다 */
   chapterMaxScenes: number;
   /** 검토 대기열 상한 (넘으면 정지) */

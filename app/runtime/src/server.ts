@@ -93,8 +93,9 @@ async function api(req: Request, url: URL): Promise<Response> {
     return json(engine.bibleFiles(id));
   }
   if (r0 === "outline") {
-    if (m === "GET") return json({ text: engine.readOutline(id) });
-    engine.writeOutline(id, (await body<{ text: string }>(req)).text);
+    if (m === "GET") return json({ text: engine.readOutline(id), updates: engine.outlineUpdateLog(id) });
+    const b = await body<{ text: string; base?: string }>(req);
+    engine.writeOutline(id, b.text, typeof b.base === "string" ? b.base : undefined);
     return json({ ok: true });
   }
   if (r0 === "config" && m === "PUT") {
