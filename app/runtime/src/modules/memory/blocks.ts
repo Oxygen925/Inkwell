@@ -2,9 +2,11 @@
 // 집필(write): 지난 이야기, 장면 사실, 언급될 인물, 이야기 시점, 설정 재주입. 기획(plan): 현재 상태, 이야기 시점, 지난 이야기.
 
 import { type BlockProvider, factLine, fitLines, inStatic } from "../../core/assemble/assemble.ts";
+import type { ExtraEntry } from "../../core/kernel/state.ts";
 import type { Id } from "../../core/types.ts";
 import { clockBlock, mentionBlock, sceneFacts } from "./facts.ts";
 import { reinforceBlock } from "./reinforce.ts";
+import { extras } from "./state.ts";
 import { summaryZone } from "./summary.ts";
 
 // ────────────────────────────────────────── 집필
@@ -61,12 +63,30 @@ const planSummaries: BlockProvider = ({ ctx, window }) => {
   return { zone: "slow", role: "user", priority: 3, text: sum.text, warnings: sum.warnings };
 };
 
+/** 기획에 줄마다 싣는 엑스트라 수. 넘으면 나머지는 이름만 싣는다 (이름은 cast 검증과 겹치는 이름 막기에 필요하다) */
+export const EXTRAS_PLAN_MAX = 20;
+
+/** 엑스트라 명부 (2026-11-25 사용자 결정): 주요 인물과 따로, 누구인지와 언제 나왔는지를 한 줄씩 */
+const planExtras: BlockProvider = ({ ctx }) => {
+  const list = extras(ctx.view, ctx.path);
+  const where = (e: ExtraEntry) =>
+    !e.count ? "나온 적 없음. 언급만 됨" : e.count === 1 ? `1번 나옴. 장면 ${e.first!.scene}` : `${e.count}번 나옴. 처음 장면 ${e.first!.scene}, 마지막 장면 ${e.last!.scene}`;
+  const lines = list.slice(0, EXTRAS_PLAN_MAX).map((e) => `- ${e.entity.name}${e.entity.aliases.length ? ` (별칭 ${e.entity.aliases.join("/")})` : ""}: ${e.entity.role ?? "역할 기록 없음"} (${where(e)})`);
+  const rest = list.slice(EXTRAS_PLAN_MAX).map((e) => e.entity.name);
+  if (rest.length) lines.push(`- 그 밖의 엑스트라 ${rest.length}명: ${rest.join(", ")}`);
+  return {
+    zone: "volatile", role: "user", priority: 10, required: true,
+    text: lines.length ? `# 엑스트라 명부 (작품 설정에 없이 본문에서 생긴 인물. 다시 나오면 같은 사람으로 이어 쓰고, 이름을 그대로 cast나 mentions에 적는다)\n${lines.join("\n")}` : "",
+  };
+};
+
 export const memoryBlocks: { recipe: string; id: string; provide: BlockProvider }[] = [
   { recipe: "write", id: "summaries", provide: writeSummaries },
   { recipe: "write", id: "scene-facts", provide: writeSceneFacts },
   { recipe: "write", id: "mentions", provide: writeMentions },
   { recipe: "write", id: "clock", provide: writeClock },
   { recipe: "write", id: "reinforce", provide: writeReinforce },
+  { recipe: "plan", id: "extras", provide: planExtras },
   { recipe: "plan", id: "state", provide: planState },
   { recipe: "plan", id: "clock", provide: planClock },
   { recipe: "plan", id: "summaries", provide: planSummaries },

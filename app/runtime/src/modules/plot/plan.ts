@@ -7,21 +7,22 @@ import { type Caller, StopError } from "../../core/llm.ts";
 import type { Work } from "../../core/store.ts";
 import type { Id, Node, SceneContract, TimeRelation } from "../../core/types.ts";
 import { newId, nowIso, parseJsonObject } from "../../core/util.ts";
-import { clockOf, threadRefs } from "../../core/kernel/state.ts";
+import { clockOf, isExtra, threadRefs } from "../../core/kernel/state.ts";
 import { outlineOf } from "./outline.ts";
 import { threadBlock } from "./threads.ts";
 
 export { outlineFor } from "./outline.ts";
 
 /**
- * 기획의 블록 순서. 다른 모듈이 끼우는 자리: state, clock, summaries(장기 기억)
+ * 기획의 블록 순서. 다른 모듈이 끼우는 자리: extras, state, clock, summaries(장기 기억)
  */
-export const PLAN_ORDER = ["static", "entities", "state", "threads", "clock", "summaries", "history", "outline", "original", "direction", "revise", "errors", "task"];
+export const PLAN_ORDER = ["static", "entities", "extras", "state", "threads", "clock", "summaries", "history", "outline", "original", "direction", "revise", "errors", "task"];
 
 /** 기획 (3부 4절). id 대신 이름으로 받아 코드가 되돌린다. 스레드는 번호(t3)로 지목한다 */
 export function planMessages(ctx: Ctx, opts: { direction?: string; chapter: string; index: number; errors?: string[]; mustClose?: boolean; factor?: number; revise?: PlanRevision }): Assembled {
   const { view } = ctx;
-  const ents = [...view.entities.values()];
+  // 엑스트라는 명부 블록(extras)에 따로 싣는다
+  const ents = [...view.entities.values()].filter((e) => !isExtra(e));
   const hist = history(ctx);
   const rewrite = !!ctx.original;
   // 아웃라인: 끝나지 않은 항목에 번호(o1)를 붙여 싣는다. 다시 쓰기에는 싣지 않는다

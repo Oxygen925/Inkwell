@@ -3,7 +3,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import type { Bible } from "../../core/bible.ts";
-import type { StateApi, StateView } from "../../core/kernel/state.ts";
+import { type ExtraEntry, isExtra, type StateApi, type StateView } from "../../core/kernel/state.ts";
 import type { Work as Store } from "../../core/store.ts";
 import { hash, writeJsonAtomic } from "../../core/util.ts";
 import type {
@@ -307,4 +307,14 @@ export function clockOf(view: StateView, path: Node[]): { moment: StoryMoment; f
 }
 
 /** 코어의 상태 인터페이스에 끼우는 구현 */
-export const stateApi: StateApi = { compute: computeState, resolveDelta, knows, knownTo, threadRefs, threadIdle, openThreads, clockOf };
+/** 엑스트라 명부 (2026-11-25). 엔티티에서 만들고, 나온 횟수와 장면은 경로의 출연 기록에서 센다 */
+export function extras(view: StateView, path: Node[]): ExtraEntry[] {
+  const scenes = path.filter((n) => n.body);
+  const list = [...view.entities.values()].filter(isExtra).map((entity, order) => {
+    const seen = scenes.map((n, i) => ({ node: n.id, scene: i + 1 })).filter((s) => view.presences.get(s.node)?.cast.includes(entity.id));
+    return { entry: { entity, count: seen.length, first: seen[0], last: seen[seen.length - 1] } as ExtraEntry, order };
+  });
+  return list.sort((a, z) => (z.entry.last?.scene ?? 0) - (a.entry.last?.scene ?? 0) || a.order - z.order).map((x) => x.entry);
+}
+
+export const stateApi: StateApi = { compute: computeState, resolveDelta, knows, knownTo, threadRefs, threadIdle, openThreads, clockOf, extras };

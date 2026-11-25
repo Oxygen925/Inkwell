@@ -14,7 +14,7 @@ import type {
 import { newId, nowIso, normalizeQuote, parseJsonObject, quoteInText } from "../../core/util.ts";
 
 export interface ExtractRaw {
-  entities?: { name?: string; kind?: string; quote?: string }[];
+  entities?: { name?: string; kind?: string; role?: string | null; quote?: string }[];
   facts?: {
     subject?: string; attr?: string; value?: string; category?: string; object?: string | null; replaces?: string | null;
     source?: string; speaker?: string | null; certainty?: string; quote?: string;
@@ -60,7 +60,7 @@ export function extractMessages(ctx: Ctx, body: string): Assembled {
 과업: extract
 본문에서 서사 상태를 뽑는다. JSON 하나로만 낸다. 해당하는 것이 없는 항목은 빈 배열로 둔다.
 {
-  "entities": [{"name": "처음 나온 인물·장소·사물 이름", "kind": "person|place|object|faction", "quote": "본문 인용"}],
+  "entities": [{"name": "처음 나온 인물·장소·사물 이름", "kind": "person|place|object|faction", "role": "인물이면 누구인지 한 줄, 아니면 null", "quote": "본문 인용"}],
   "facts": [{"subject": "주체 이름", "attr": "속성", "value": "값", "category": "trait|state|relation|event", "object": "관계의 상대 이름 또는 null", "replaces": "값이 바뀐 사실이면 그 번호(f3), 아니면 null", "source": "narration|speech|document|thought", "speaker": "speech·document·thought이면 말하거나 쓰거나 생각한 인물 이름, 아니면 null", "certainty": "stated|uncertain", "quote": "근거가 되는 본문 문장 그대로"}],
   "closes": [{"fact": "더는 사실이 아닌 사실 번호(f2)", "quote": "본문 인용"}],
   "confirms": [{"claim": "서술로 사실임이 확인된 진술 번호(c1)", "quote": "본문 인용"}],
@@ -75,7 +75,8 @@ export function extractMessages(ctx: Ctx, body: string): Assembled {
 - 서술이 확정하지 않고 짐작으로 말한 것은 certainty를 uncertain으로 적는다.
 - 이미 있는 사실과 같은 것은 내지 않는다. 값이 바뀐 것만 replaces를 적어 낸다.
 - address는 호칭이나 말투가 바뀐 경우만 낸다.
-- quote는 본문에서 글자 그대로 옮긴다.`,
+- quote는 본문에서 글자 그대로 옮긴다.
+- entities의 role에는 그 인물이 본문에서 겉으로 드러난 자리만 적는다(하는 일, 있는 곳, 다른 인물과의 관계. 예: '포구 선술집 주인'). 숨은 정체나 비밀, 속마음은 적지 않는다.`,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -124,7 +125,9 @@ export function buildOps(
         continue;
       }
       const kind = (KINDS.has(e.kind ?? "") ? e.kind : "object") as Entity["kind"];
-      const entity: Entity = { id: newId("ent"), kind, name: e.name, aliases: [], origin: "extracted" };
+      // 인물이면 누구인지 한 줄을 함께 적는다 (엑스트라 명부). 한 줄로 줄이고 길면 자른다
+      const role = kind === "person" && typeof e.role === "string" ? e.role.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+      const entity: Entity = { id: newId("ent"), kind, name: e.name, aliases: [], origin: "extracted", ...(role ? { role } : {}) };
       // 분류표 행 3: 게이트가 켜졌을 때만, 계약이 예고하지 않은 새 인물을 검토로 보낸다
       const auto = !opts.reviewNewPeople || introduces.includes(e.name) || kind !== "person";
       op({ ...(auto ? { route: "auto" } : review("new-entity")), op: "entity.add", entity });

@@ -14,6 +14,8 @@ export interface Entity {
   aliases: string[];
   major?: boolean;
   origin: "author" | "extracted";
+  /** 추출로 생긴 인물이 누구인지 한 줄 (겉으로 드러난 자리). 엑스트라 명부에 싣는다. 2026-11-25 전의 엔티티에는 없다 */
+  role?: string;
 }
 
 export interface Fact {

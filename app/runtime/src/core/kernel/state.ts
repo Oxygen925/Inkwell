@@ -31,6 +31,19 @@ export interface StateView {
   patched: Map<Id, Decision["patch"]>;
 }
 
+/** 엑스트라: 작가가 bible에 쓰지 않은, 본문에서 추출로 생긴 인물 (2026-11-25 사용자 결정). 장소와 사물은 해당하지 않는다 */
+export const isExtra = (e: Entity): boolean => e.origin === "extracted" && e.kind === "person";
+
+/** 엑스트라 명부의 한 줄 */
+export interface ExtraEntry {
+  entity: Entity;
+  /** 경로에서 이 인물이 나온 장면 수. 대화에서 언급만 된 인물은 0이다 */
+  count: number;
+  /** 처음과 마지막으로 나온 장면. scene은 경로에서 몇 번째 장면인지(1부터) */
+  first?: { node: NodeId; scene: number };
+  last?: { node: NodeId; scene: number };
+}
+
 /** 상태 계산을 맡은 모듈이 채우는 틀 */
 export interface StateApi {
   /** bible을 기준 상태로 두고 경로의 변경분을 차례로 적용한다 */
@@ -48,6 +61,8 @@ export interface StateApi {
   openThreads(view: StateView): PlotThread[];
   /** 경로 끝의 이야기 시점과 회상 여부 */
   clockOf(view: StateView, path: Node[]): { moment: StoryMoment; flashback: boolean; last?: NodeId };
+  /** 엑스트라 명부. 따로 적어 두지 않고 엔티티와 경로의 출연 기록에서 만든다. 최근에 나온 순이고, 나온 적 없는 인물은 뒤에 둔다 */
+  extras(view: StateView, path: Node[]): ExtraEntry[];
 }
 
 let api: StateApi | undefined;
@@ -71,3 +86,4 @@ export const threadRefs: StateApi["threadRefs"] = (view) => state().threadRefs(v
 export const threadIdle: StateApi["threadIdle"] = (path, t) => state().threadIdle(path, t);
 export const openThreads: StateApi["openThreads"] = (view) => state().openThreads(view);
 export const clockOf: StateApi["clockOf"] = (view, path) => state().clockOf(view, path);
+export const extrasOf: StateApi["extras"] = (view, path) => state().extras(view, path);

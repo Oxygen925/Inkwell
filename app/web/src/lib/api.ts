@@ -144,6 +144,8 @@ export interface Snapshot {
 	scenes: Scene[];
 	queue: { opId: string; reason: string; node: string; text: string; editable: boolean; value?: string }[];
 	entities: { id: string; name: string; kind: string; origin: string }[];
+	/** 엑스트라 명부: 추출로 생긴 인물. first와 last는 몇 번째 장면인지 */
+	extras: { id: string; name: string; role?: string; count: number; first?: number; last?: number }[];
 	facts: { id: string; subject: string; attr: string; value: string; category: string; origin: string; certainty?: string }[];
 	claims: { id: string; speaker: string; subject: string; attr: string; value: string; source?: string; quote?: string }[];
 	closed: { id: string; subject: string; attr: string; value: string; refuted: boolean }[];

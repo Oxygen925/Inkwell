@@ -71,6 +71,21 @@
 <h3>엔티티 ({snap.entities.length})</h3>
 <p class="ents">{#each snap.entities as e (e.id)}<span class="badge" title={`${e.kind} · ${e.origin}`}>{e.name}</span>{/each}</p>
 
+{#if snap.extras?.length}
+	<h3>엑스트라 명부 ({snap.extras.length}) <span class="muted">작품 설정에 없이 본문에서 생긴 인물</span></h3>
+	<table>
+		<tbody>
+			{#each snap.extras as x (x.id)}
+				<tr>
+					<td>{x.name}</td>
+					<td>{x.role ?? '역할 기록 없음'}</td>
+					<td class="muted">{x.count === 0 ? '언급만 됨' : x.count === 1 ? `장면 ${x.first}` : `${x.count}번 · 장면 ${x.first}~${x.last}`}</td>
+				</tr>
+			{/each}
+		</tbody>
+	</table>
+{/if}
+
 <h3>현행 사실 ({snap.facts.length})</h3>
 <table>
 	<tbody>

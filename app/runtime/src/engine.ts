@@ -16,7 +16,7 @@ import { GATE_LABEL, readRun, runScenes } from "./core/kernel/loop.ts";
 import { reextractRequests } from "./modules/memory/catchup.ts";
 import { initWork } from "./core/sample.ts";
 import { reAddTags } from "./core/speech.ts";
-import { clockOf, computeState, threadIdle, threadRefs } from "./core/kernel/state.ts";
+import { clockOf, computeState, extrasOf, threadIdle, threadRefs } from "./core/kernel/state.ts";
 import { Work } from "./core/store.ts";
 import { choose, editNode, importManuscript, rewind } from "./core/tree.ts";
 import type { Decision, NodeId, Op, RoleModel, RunRecord, TraceEvent, WorkConfig } from "./core/types.ts";
@@ -694,6 +694,8 @@ export class Engine {
       scenes,
       queue: view.queue.map((op) => ({ opId: op.opId, reason: op.reason, node: op.node, text: describeOp(view, op), editable: op.op === "fact.assert", value: op.op === "fact.assert" ? op.fact.value : undefined })),
       entities: [...view.entities.values()].map((e) => ({ id: e.id, name: e.name, kind: e.kind, origin: e.origin })),
+      // 엑스트라 명부: 추출로 생긴 인물. 누구인지 한 줄과 나온 장면
+      extras: extrasOf(view, path).map((x) => ({ id: x.entity.id, name: x.entity.name, role: x.entity.role, count: x.count, first: x.first?.scene, last: x.last?.scene })),
       facts: view.facts.map((f) => ({ id: f.id, subject: name(f.subject), attr: f.attr, value: f.value, category: f.category, origin: f.origin, certainty: f.certainty })),
       claims: view.claims.map((f) => ({ id: f.id, speaker: name(f.speaker), subject: name(f.subject), attr: f.attr, value: f.value, source: f.source, quote: f.evidence?.quote })),
       closed: view.closed.slice(-30).map((f) => ({ id: f.id, subject: name(f.subject), attr: f.attr, value: f.value, refuted: f.standing === "refuted" })),
