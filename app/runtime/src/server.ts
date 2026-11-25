@@ -6,6 +6,8 @@
 import { existsSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { isStage } from "./modules/plot/draft-flow.ts";
+import { defaultConfig } from "./core/sample.ts";
+import { Lab, LabError } from "./core/style/lab.ts";
 import { Engine, HttpError } from "./engine.ts";
 
 const port = Number(process.env.HARNESS_PORT ?? 8787);
@@ -13,6 +15,8 @@ const WEB_BUILD = resolve(import.meta.dir, "../../web/build");
 const DEV_ORIGINS = new Set(["http://localhost:5173", "http://127.0.0.1:5173"]);
 
 const engine = new Engine();
+// 문체 실험의 기록은 작품 폴더 옆의 따로 둔 폴더에 쌓는다 (커밋하지 않는다)
+const lab = new Lab(resolve(process.env.HARNESS_LAB ?? `${engine.root}-lab`));
 
 function hostOk(req: Request): boolean {
   const host = req.headers.get("host") ?? "";
@@ -67,6 +71,7 @@ async function api(req: Request, url: URL): Promise<Response> {
   if (mutating && req.headers.get("x-harness") !== "1") throw new HttpError(403, "x-harness 헤더가 필요합니다");
 
   if (parts[0] === "health") return json({ ok: true });
+  if (parts[0] === "lab") return labApi(req, parts.slice(1));
   if (parts[0] !== "works") throw new HttpError(404, "없는 경로입니다");
   if (parts.length === 1) {
     if (m === "GET") return json(engine.listWorks());
@@ -176,6 +181,34 @@ async function draftApi(req: Request, id: string, rest: string[]): Promise<Respo
   throw new HttpError(404, "없는 경로입니다");
 }
 
+/** 문체 실험 (core/style/lab.ts). 글 만들기(generate)는 실험에 적힌 모델을 부른다 */
+async function labApi(req: Request, rest: string[]): Promise<Response> {
+  const m = req.method;
+  if (!rest.length) {
+    if (m === "GET") {
+      const o = lab.overview();
+      return json({ ...o, defaults: { ...o.defaults, model: defaultConfig("").models.write } });
+    }
+    if (m === "POST") return json({ id: lab.create(await body(req)).id });
+    throw new HttpError(405, "GET이나 POST만 받습니다");
+  }
+  const id = rest[0]!;
+  const action = rest.slice(1).join("/");
+  if (m === "GET" && !action) return json(lab.view(id));
+  if (m !== "POST") throw new HttpError(404, "없는 경로입니다");
+  switch (action) {
+    case "generate":
+      return json(lab.start(id));
+    case "stop":
+      lab.stop(id);
+      return json({ ok: true });
+    case "vote":
+      lab.vote(id, await body(req));
+      return json({ ok: true });
+  }
+  throw new HttpError(404, "없는 경로입니다");
+}
+
 function staticFile(url: URL): Response {
   if (!existsSync(WEB_BUILD)) return new Response("화면이 빌드되지 않았습니다. app/web에서 bun run build 하거나 bun run dev로 여세요.", { status: 404 });
   let p = resolve(WEB_BUILD, `.${decodeURIComponent(url.pathname)}`);
@@ -196,7 +229,7 @@ const server = Bun.serve({
     try {
       return await api(req, url);
     } catch (e) {
-      if (e instanceof HttpError) return json({ error: e.message }, e.status);
+      if (e instanceof HttpError || e instanceof LabError) return json({ error: e.message }, e.status);
       const msg = e instanceof Error ? e.message : String(e);
       return json({ error: msg }, 500);
     }

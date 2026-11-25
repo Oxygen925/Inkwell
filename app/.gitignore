@@ -1,6 +1,8 @@
 node_modules/
 works/
 works-verify/
+works-lab/
+works-verify-lab/
 web/build/
 web/.svelte-kit/
 *.log

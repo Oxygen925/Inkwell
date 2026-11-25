@@ -1,6 +1,6 @@
 # 참고용 클론과 실험 폴더는 이 저장소에 넣지 않는다
 Risuai/
-lab/
+/lab/
 
 # 개인 설정
 .claude/settings.local.json

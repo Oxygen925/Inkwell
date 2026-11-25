@@ -20,6 +20,8 @@ export interface Ctx {
   original?: string;
   /** 글자당 토큰. 장면 시작 때 정한다 (보정값은 다음 장면부터) */
   coef?: number;
+  /** 문체 실험(core/style/lab.ts)이 기본 집필 원칙을 바꿔 끼울 때만 넣는다. 평소 실행에서는 없다 */
+  writingRules?: string;
 }
 
 export interface Assembled {

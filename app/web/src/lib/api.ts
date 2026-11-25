@@ -290,3 +290,80 @@ export type SetupEvent =
 	| { type: 'setup.delta'; stage: string; text: string; kind?: 'chat'; job?: string }
 	| { type: 'setup.failed'; stage: string; error: string; job?: string };
 export const PART_LABEL: Record<string, string> = { main: '', beats: '뼈대', chapters: '장별 아웃라인', examples: '예시와 서술 원칙', voice: '문체 예문과 금지 표현' };
+
+// ── 문체 실험 (runtime/src/core/style/lab.ts)
+export interface LabModel {
+	backend: 'siwc' | 'openrouter' | 'mock';
+	model: string;
+	effort?: string;
+}
+export interface LabTag {
+	key: string;
+	label: string;
+}
+export interface LabOverview {
+	defaults: { rules: string; model: LabModel };
+	fixtures: { id: string; genre: string; title: string; scenes: { id: string; label: string }[] }[];
+	tags: LabTag[];
+	experiments: {
+		id: string;
+		title: string;
+		created: string;
+		model: LabModel;
+		a: string;
+		b: string;
+		running: boolean;
+		done: number;
+		total: number;
+		error?: string;
+		voted: number;
+	}[];
+}
+export interface LabNote {
+	tags: string[];
+	marks: string[];
+}
+export type LabChoice = 'left' | 'right' | 'same' | 'neither';
+export interface LabSample {
+	text: string;
+	complete: boolean;
+}
+export interface LabPair {
+	id: string;
+	label: string;
+	genre: string;
+	round: number;
+	left: LabSample;
+	right: LabSample;
+	vote?: { choice: LabChoice; left: LabNote; right: LabNote };
+}
+export interface LabCount {
+	a: number;
+	b: number;
+	same: number;
+	neither: number;
+}
+export interface LabSummary {
+	pairs: number;
+	voted: number;
+	overall: LabCount;
+	byGenre: Record<string, LabCount>;
+	tags: { a: Record<string, number>; b: Record<string, number> };
+	marks: { a: { text: string; n: number }[]; b: { text: string; n: number }[] };
+	verdict: { enough: boolean; winner?: 'a' | 'b'; note: string };
+}
+export interface LabView {
+	id: string;
+	title: string;
+	created: string;
+	model: LabModel;
+	repeats: number;
+	fixtures: { id: string; genre: string; title: string }[];
+	a: { name: string; rules: string };
+	b: { name: string; rules: string };
+	diff: { onlyA: string[]; onlyB: string[] };
+	status: { running: boolean; done: number; total: number; error?: string };
+	tags: LabTag[];
+	pairs: LabPair[];
+	summary: LabSummary;
+}

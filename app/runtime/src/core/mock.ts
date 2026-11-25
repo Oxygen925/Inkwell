@@ -1,6 +1,7 @@
 // 가짜 백엔드. 과업 줄("과업: write" 등)을 보고 정해진 응답을 돌려준다. 테스트와 구조 확인용.
 
 import type { BackendCapabilities, GenerateRequest, LLMBackend, ModelInfo, StreamEvent } from "../llm/types.ts";
+import { WRITING_RULES } from "./style/rules-prose.ts";
 
 export const MOCK_SCENE = `새벽 다섯 시, 갈매기섬 등대의 회전등이 꺼졌다. 한서윤은 아버지의 일지를 품에 안고 계단을 내려왔다. 심장이 쿵쾅거렸다.
 
@@ -13,6 +14,15 @@ export const MOCK_SCENE = `새벽 다섯 시, 갈매기섬 등대의 회전등�
 export const MOCK_CONTINUE = `
 
 두 사람은 도현의 작은 배에 올랐다. 서윤은 뱃전을 붙잡고 북쪽 암초를 바라보았다. 물결이 거칠어질수록 부표는 조금씩 가까워졌다. 부표 옆구리에는 누군가 긁어 놓은 숫자가 있었다. 서윤은 그 숫자를 일지 마지막 장의 글씨와 견주어 보았다. [[한서윤>혼잣말]] "같은 글씨야."`;
+
+/** 문체 실험(core/style/lab.ts)이 기본 집필 원칙을 바꿔 끼운 집필 호출에 내는 글. 두 변형의 글이 화면에서 구별되게 한다 */
+export const MOCK_VARIANT = `회전등은 새벽 다섯 시에 꺼졌다. 한서윤은 일지를 겨드랑이에 끼고 계단을 내려갔다.
+
+강도현은 포구에 먼저 나와 있었다. 그가 복사한 종이 한 장을 건넸다. [[강도현>한서윤]] "7번 부표, 북쪽 암초 옆이야. 지금은 안 쓴대."
+
+[[한서윤>강도현]] "아버지는 왜 거길 적어 두셨을까요?"
+
+도현은 말없이 배의 밧줄을 풀었다. 부표 옆구리에는 긁어 새긴 숫자가 있었다. 일지 마지막 장의 글씨와 같았다.`;
 
 /** UI 확인용: 조각 사이 지연 (HARNESS_MOCK_DELAY 환경 변수, 밀리초) */
 const MOCK_DELAY_MS = Number(process.env.HARNESS_MOCK_DELAY ?? 0);
@@ -62,7 +72,7 @@ function reply(task: string, req: GenerateRequest): string {
       });
     case "write":
       // 장면 전체를 한 번에 낸다 (추출과 검수의 인용이 뒤쪽 문단에도 있다). 이어 쓰기는 잘린 응답에서만 돈다
-      return MOCK_SCENE + MOCK_CONTINUE;
+      return lastContent(req).includes(WRITING_RULES) ? MOCK_SCENE + MOCK_CONTINUE : MOCK_VARIANT;
     case "continue":
       return MOCK_CONTINUE;
     case "review":

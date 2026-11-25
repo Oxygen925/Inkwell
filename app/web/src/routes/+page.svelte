@@ -88,6 +88,8 @@
 			<button class="primary" disabled={!d.id.trim() || !d.premise.trim()}>시작</button>
 		</form>
 	{/if}
+
+	<p class="tools"><a href="/lab">문체 실험</a> <span class="muted">하네스 기본 집필 원칙의 두 안을 같은 장면으로 견줍니다</span></p>
 </main>
 
 <style>
@@ -127,6 +129,11 @@
 	.draft input {
 		width: 100%;
 		box-sizing: border-box;
+	}
+	.tools {
+		margin-top: 32px;
+		padding-top: 12px;
+		border-top: 1px solid var(--line);
 	}
 	.badge {
 		font-size: 11px;

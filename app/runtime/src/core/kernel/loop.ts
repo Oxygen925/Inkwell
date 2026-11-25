@@ -302,7 +302,7 @@ const CONTINUE_TASK = `과업: continue
 - 장면 계약의 시나리오에서 아직 쓰지 않은 단계를 순서대로 쓰고, 마지막 단계에서 장면을 맺는다. 시나리오가 없으면 '반드시 일어날 일' 중 아직 쓰지 않은 것으로 나아간다. '일어나면 안 되는 일'은 지킨다.
 - 이 장면 밖으로 나가지 않는다. 시간을 건너뛰거나(다음 날, 며칠 뒤) 다른 장소로 옮겨 새 장면을 시작하지 않는다. 계약의 일이 이미 모두 일어났으면 새 사건을 더하지 말고, 그 일의 여파와 인물의 반응을 이 자리에서 맺는다.`;
 
-async function write(
+export async function write(
   ctx: Ctx, caller: Caller, contract: SceneContract, base: Assembled, opts: RunOptions,
   step: (s: Omit<StepRecord, "seq" | "ended">) => void,
 ): Promise<{ text: string; finish: "complete" | "incomplete" }> {

@@ -43,7 +43,7 @@ export function writeMessages(ctx: Ctx, contract: SceneContract, opts: { avoid?:
     { id: "contract", zone: "volatile", role: "user", priority: 10, required: true, text: contractBlock(ctx, contract) },
     { id: "original", zone: "volatile", role: "user", priority: 10, required: true, text: ctx.original ? `# 원래 장면 (같은 자리를 다시 쓴다)\n${ctx.original}` : "" },
     { id: "avoid", zone: "volatile", role: "user", priority: 10, required: true, text: opts.avoid?.length ? `# 피해야 할 것 (앞선 시도에서 나온 문제)\n${opts.avoid.map((a) => `- ${a}`).join("\n")}` : "" },
-    { id: "task", zone: "volatile", role: "user", priority: 10, required: true, text: `# 과업\n과업: write\n${task}${flow} 제목, 설명, 메모 없이 본문만 쓴다.\n${TAG_RULE}\n\n${WRITING_RULES}` },
+    { id: "task", zone: "volatile", role: "user", priority: 10, required: true, text: `# 과업\n과업: write\n${task}${flow} 제목, 설명, 메모 없이 본문만 쓴다.\n${TAG_RULE}\n\n${ctx.writingRules ?? WRITING_RULES}` },
   ];
   // 모듈이 끼운 블록이 WRITE_ORDER의 자리에 들어간다. 블록에 실린 사실은 검수가 그대로 받는다
   const { blocks, facts, warnings } = compose("write", own, { ctx, contract, window: hist.node });

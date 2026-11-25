@@ -1,0 +1,217 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { api, type LabOverview } from '#lib/api.ts';
+
+	const efforts = ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
+	let data = $state<LabOverview>();
+	let error = $state('');
+	let f = $state({
+		title: '',
+		aName: '지금 기본값',
+		aRules: '',
+		bName: '고친 안',
+		bRules: '',
+		fixtures: [] as string[],
+		repeats: 1,
+		backend: 'siwc',
+		model: '',
+		effort: ''
+	});
+
+	async function load() {
+		try {
+			data = await api.get<LabOverview>('/lab');
+			f.aRules = data.defaults.rules;
+			f.bRules = data.defaults.rules;
+			f.fixtures = data.fixtures.map((x) => x.id);
+			f.backend = data.defaults.model.backend;
+			f.model = data.defaults.model.model;
+			f.effort = data.defaults.model.effort ?? '';
+		} catch (e) {
+			error = `런타임에 연결하지 못했습니다: ${(e as Error).message}`;
+		}
+	}
+	load();
+
+	const scenes = $derived(data?.fixtures.filter((x) => f.fixtures.includes(x.id)).reduce((s, x) => s + x.scenes.length, 0) ?? 0);
+	const calls = $derived(scenes * 2 * f.repeats);
+	const same = $derived(f.aRules.trim() === f.bRules.trim());
+
+	function toggle(id: string) {
+		f.fixtures = f.fixtures.includes(id) ? f.fixtures.filter((x) => x !== id) : [...f.fixtures, id];
+	}
+
+	async function create() {
+		error = '';
+		try {
+			const r = await api.post<{ id: string }>('/lab', {
+				title: f.title,
+				a: { name: f.aName, rules: f.aRules },
+				b: { name: f.bName, rules: f.bRules },
+				fixtures: f.fixtures,
+				repeats: f.repeats,
+				model: { backend: f.backend, model: f.backend === 'mock' ? 'mock' : f.model, ...(f.effort ? { effort: f.effort } : {}) }
+			});
+			goto(`/lab/${encodeURIComponent(r.id)}`);
+		} catch (e) {
+			error = (e as Error).message;
+		}
+	}
+</script>
+
+<main>
+	<p><a href="/">← 작품 목록</a></p>
+	<h1>문체 실험</h1>
+	<p class="muted">
+		하네스 기본 집필 원칙의 두 안으로 같은 고정 장면을 쓰게 하고, 어느 쪽 글이 나은지 고릅니다. 표는 글이 아니라 안에 쌓입니다. 결과는 집계로만 보여 주고,
+		기본값을 바꾸는 일은 직접 합니다.
+	</p>
+	{#if error}<p class="err">{error}</p>{/if}
+
+	{#if data}
+		{#if data.experiments.length}
+			<ul>
+				{#each data.experiments as x (x.id)}
+					<li>
+						<a href={`/lab/${encodeURIComponent(x.id)}`}>{x.title}</a>
+						<span class="muted">
+							{x.a} 대 {x.b} · {x.model.backend === 'mock' ? 'mock' : x.model.model} · 쌍 {x.done}/{x.total} · 표 {x.voted}
+							{#if x.running}· 만드는 중{/if}
+							{#if x.error}· <span class="err">멈춤</span>{/if}
+						</span>
+					</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="muted">아직 실험이 없습니다.</p>
+		{/if}
+
+		<form
+			onsubmit={(e) => {
+				e.preventDefault();
+				create();
+			}}
+		>
+			<h2>새 실험</h2>
+			<label>제목 <input bind:value={f.title} placeholder="예: 짧은 문장 연속 금지를 뺀 안" required /></label>
+
+			<div class="two">
+				<div>
+					<label>A의 이름 <input bind:value={f.aName} /></label>
+					<label>A의 집필 원칙 <textarea rows="16" bind:value={f.aRules}></textarea></label>
+				</div>
+				<div>
+					<label>B의 이름 <input bind:value={f.bName} /></label>
+					<label>B의 집필 원칙 <textarea rows="16" bind:value={f.bRules}></textarea></label>
+				</div>
+			</div>
+			<p class="muted small">
+				두 칸 모두 지금의 기본 집필 원칙으로 채워 두었습니다. 한쪽(또는 양쪽)을 고쳐 주세요. 집필 호출에서 이 글만 바뀌고, 나머지 지시와 장면은 같습니다.
+			</p>
+
+			<fieldset>
+				<legend>고정 장면</legend>
+				{#each data.fixtures as x (x.id)}
+					<label class="inline">
+						<input type="checkbox" checked={f.fixtures.includes(x.id)} onchange={() => toggle(x.id)} />
+						{x.genre} · {x.title} (장면 {x.scenes.length}개)
+					</label>
+				{/each}
+			</fieldset>
+
+			<div class="row">
+				<label class="inline">
+					장면마다 쌍
+					<select bind:value={f.repeats}>
+						{#each [1, 2, 3] as n (n)}<option value={n}>{n}개</option>{/each}
+					</select>
+				</label>
+				<label class="inline">
+					모델
+					<select bind:value={f.backend}>
+						<option value="siwc">siwc</option>
+						<option value="openrouter">openrouter</option>
+						<option value="mock">mock (가짜 응답)</option>
+					</select>
+				</label>
+				{#if f.backend !== 'mock'}
+					<input bind:value={f.model} placeholder="모델 이름" />
+					<select bind:value={f.effort}>
+						{#each efforts as e (e)}<option value={e}>{e || '(effort 없음)'}</option>{/each}
+					</select>
+				{/if}
+			</div>
+
+			<p class="muted small">
+				쌍 {scenes * f.repeats}개, 집필 호출 {calls}번입니다. 실험을 만드는 것만으로는 모델을 부르지 않습니다. 글은 실험 화면에서 따로 만듭니다.
+			</p>
+			{#if same}<p class="muted small">두 안의 집필 원칙이 같습니다. 한쪽을 고쳐야 만들 수 있습니다.</p>{/if}
+			<button class="primary" disabled={!f.title.trim() || same || !scenes || (f.backend !== 'mock' && !f.model.trim())}>실험 만들기</button>
+		</form>
+	{/if}
+</main>
+
+<style>
+	main {
+		max-width: 960px;
+		margin: 32px auto;
+		padding: 0 16px 48px;
+	}
+	h2 {
+		font-size: 15px;
+		margin: 0 0 8px;
+	}
+	ul {
+		padding-left: 18px;
+	}
+	li {
+		margin: 6px 0;
+	}
+	form {
+		margin-top: 24px;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		padding: 12px 16px;
+		background: var(--panel);
+	}
+	label {
+		display: block;
+		margin: 8px 0;
+	}
+	label > input:not([type='checkbox']) {
+		width: 100%;
+		box-sizing: border-box;
+	}
+	label.inline {
+		display: inline-block;
+		margin-right: 16px;
+	}
+	.two {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: 16px;
+	}
+	textarea {
+		font-size: 12.5px;
+		line-height: 1.5;
+	}
+	fieldset {
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		margin: 8px 0;
+	}
+	.row {
+		display: flex;
+		gap: 8px;
+		align-items: center;
+		flex-wrap: wrap;
+	}
+	.small {
+		font-size: 12px;
+	}
+	@media (max-width: 720px) {
+		.two {
+			grid-template-columns: 1fr;
+		}
+	}
+</style>
