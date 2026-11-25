@@ -302,7 +302,7 @@ export interface LabTag {
 	label: string;
 }
 export interface LabOverview {
-	defaults: { rules: string; model: LabModel };
+	defaults: { rules: string; repeats: number; model: LabModel };
 	fixtures: { id: string; genre: string; title: string; scenes: { id: string; label: string }[] }[];
 	tags: LabTag[];
 	/** 채택 기준: 승패가 갈린 표의 수, 같은 안이 앞서야 하는 장르의 수 */

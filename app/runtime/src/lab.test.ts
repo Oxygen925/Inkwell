@@ -17,7 +17,7 @@ function lab(): { lab: Lab; root: string; cleanup: () => void } {
   return { lab: new Lab(root), root, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 const make = (l: Lab, over: Record<string, unknown> = {}) =>
-  l.create({ title: "짧은 문장", a: { name: "지금", rules: WRITING_RULES }, b: { name: "짧게", rules: B_RULES }, model: MOCK, ...over });
+  l.create({ title: "짧은 문장", a: { name: "지금", rules: WRITING_RULES }, b: { name: "짧게", rules: B_RULES }, model: MOCK, repeats: 1, ...over });
 async function generate(l: Lab, id: string) {
   l.start(id);
   await l.wait(id);
@@ -215,6 +215,9 @@ describe("문체 실험", () => {
       expect(() => l.view("../x")).toThrow(LabError);
       expect(() => l.view("exp_none")).toThrow("없는 실험");
       expect(make(l, { repeats: 9 }).repeats).toBe(3);
+      // 적지 않으면 장면마다 2쌍이다. 장면 6개에 12쌍이라야 채택 기준(10표)에 닿는다
+      expect(make(l, { repeats: undefined }).repeats).toBe(2);
+      expect(l.overview().defaults.repeats).toBe(2);
     } finally {
       cleanup();
     }

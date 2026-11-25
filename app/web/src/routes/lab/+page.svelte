@@ -12,7 +12,7 @@
 		bName: '고친 안',
 		bRules: '',
 		fixtures: [] as string[],
-		repeats: 1,
+		repeats: 2,
 		backend: 'siwc',
 		model: '',
 		effort: ''
@@ -24,6 +24,7 @@
 			f.aRules = data.defaults.rules;
 			f.bRules = data.defaults.rules;
 			f.fixtures = data.fixtures.map((x) => x.id);
+			f.repeats = data.defaults.repeats;
 			f.backend = data.defaults.model.backend;
 			f.model = data.defaults.model.model;
 			f.effort = data.defaults.model.effort ?? '';

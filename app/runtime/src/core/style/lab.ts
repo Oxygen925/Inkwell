@@ -23,6 +23,9 @@ const LAB_LENGTH = { target: 800, max: 1500 };
 /** 채택 기준 (권장안): 결과를 기본값에 옮기려면 표가 이만큼, 이만큼의 장르에서 같은 쪽이어야 한다. 화면에 알림으로만 쓴다 */
 export const ADOPT_MIN_VOTES = 10;
 export const ADOPT_MIN_GENRES = 2;
+/** 장면마다 만드는 쌍의 기본 수. 장면 6개에 12쌍이라야 채택 기준(표 10개)에 닿는다 (2026-11-25 사용자 결정) */
+export const DEFAULT_REPEATS = 2;
+const MAX_REPEATS = 3;
 
 /** 글의 문제를 짚는 태그. 기존 규칙 이름에 맞춘다: 표가 쌓이면 고칠 자리(교정 지침, 문체 판정 기준)를 가리킨다 */
 export const LAB_TAGS: { key: string; label: string }[] = [
@@ -155,7 +158,7 @@ export class Lab {
       })
       .sort((x, z) => z.created.localeCompare(x.created));
     return {
-      defaults: { rules: WRITING_RULES },
+      defaults: { rules: WRITING_RULES, repeats: DEFAULT_REPEATS },
       fixtures: LAB_FIXTURES.map((f) => ({ id: f.id, genre: f.genre, title: f.title, scenes: f.scenes.map((s) => ({ id: s.id, label: s.label })) })),
       tags: LAB_TAGS,
       adopt: { votes: ADOPT_MIN_VOTES, genres: ADOPT_MIN_GENRES },
@@ -177,7 +180,7 @@ export class Lab {
     const known = new Set(LAB_FIXTURES.map((f) => f.id));
     const fixtures = (input.fixtures?.length ? input.fixtures : [...known]).filter((f) => known.has(f));
     if (!fixtures.length) throw new LabError(400, "고정 장면을 하나 이상 골라 주세요");
-    const repeats = Math.min(3, Math.max(1, Math.round(Number(input.repeats) || 1)));
+    const repeats = Math.min(MAX_REPEATS, Math.max(1, Math.round(Number(input.repeats) || DEFAULT_REPEATS)));
     const backend = input.model?.backend;
     if (backend !== "siwc" && backend !== "openrouter" && backend !== "mock") throw new LabError(400, "모델의 백엔드를 골라 주세요");
     const model = input.model?.model?.trim() || (backend === "mock" ? "mock" : "");
