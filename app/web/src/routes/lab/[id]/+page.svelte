@@ -281,8 +281,8 @@
 							</h2>
 							{#if trio}
 								<div class="rank">
-									<button class:on={best === i} onclick={() => pickBest(i)}>가장 낫다 <span class="key">{i + 1}</span></button>
-									<button class:on={worst === i} onclick={() => pickWorst(i)}>가장 못하다 <span class="key">{'qwe'[i]}</span></button>
+									<button class:on={best === i} onmousedown={(e) => e.preventDefault()} onclick={() => pickBest(i)}>가장 낫다 <span class="key">{i + 1}</span></button>
+									<button class:on={worst === i} onmousedown={(e) => e.preventDefault()} onclick={() => pickWorst(i)}>가장 못하다 <span class="key">{'qwe'[i]}</span></button>
 								</div>
 							{/if}
 							<div class="prose" bind:this={els[i]}>

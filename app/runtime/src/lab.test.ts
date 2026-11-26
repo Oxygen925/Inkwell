@@ -238,6 +238,10 @@ describe("문체 실험", () => {
         expect(c).toContain("숫자는 한글로 적는다");
         for (const para of scene.reference!.split("\n\n").filter((p) => p.length > 15)) expect(c).not.toContain(para);
       }
+      // 계약과 설정이 원작의 문장을 흘리지도 않는다: 어느 원작 장면이든 지시문과 겹치는 구절은 스무 자가 안 된다
+      for (const fx of LAB_FIXTURES.filter((x) => x.optIn && exp.fixtures.includes(x.id))) {
+        for (const sc of fx.scenes) expect(longestShared(writeCalls(root, exp.id, sc.id)[0]!, sc.reference!)).toBeLessThan(20);
+      }
 
       // 화면에는 놓인 순서의 글만 간다. 어느 것이 원작인지는 없다
       const p = l.view(exp.id).pairs.find((x) => x.id === trio.id)!;
@@ -297,7 +301,7 @@ describe("문체 실험", () => {
 
   test("원작 발췌의 겉모양 다듬기", () => {
     const raw = "== 제목(題目) ==\n\n철학교수 임학준(林學準)선생의 「연애강좌」(戀愛講座)가\n열렸읍니다.\n\n『알았읍니까? ─ 戀愛[연애]란 눈앞(眼前[안전])의 일이오.』\n\n“그림자가…….”";
-    expect(normalizeSource(raw)).toBe("철학교수 임학준선생의 '연애강좌'가 열렸습니다.\n\n\"알았습니까? ─ 연애란 눈앞의 일이오.\"\n\n\"그림자가…….\"");
+    expect(normalizeSource(raw)).toBe("철학교수 임학준선생의 '연애강좌'가 열렸습니다.\n\n\"알았습니까? ─ 연애란 눈앞(안전)의 일이오.\"\n\n\"그림자가…….\"");
     // 저장소의 발췌에는 다듬은 뒤 한자, 옛 따옴표, 옛 맞춤법, 줄바꿈이 남지 않는다
     for (const fx of LAB_FIXTURES.filter((x) => x.optIn)) {
       for (const text of [fx.files["voice.md"]!, ...fx.scenes.flatMap((sc) => [sc.prior!, sc.reference!])]) {

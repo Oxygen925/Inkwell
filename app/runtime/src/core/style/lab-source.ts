@@ -17,7 +17,7 @@ export function straightQuotes(text: string): string {
  * - 머리 줄(== 제목 ==)을 뺀다
  * - 문단 안의 줄바꿈을 잇는다 (전사본이 줄 길이에 맞춰 끊어 놓은 것)
  * - 따옴표를 곧은 따옴표로 바꾼다
- * - 한자 병기를 뺀다: 낱말(漢字) → 낱말, 漢字[한글] → 한글
+ * - 한자 병기를 뺀다: 낱말(漢字) → 낱말, 漢字[한글] → 한글 (그래서 '눈앞(眼前[안전])'은 '눈앞(안전)'이 된다)
  * - 옛 맞춤법 '-읍니다', '-읍니까'를 '-습니다', '-습니까'로 바꾼다
  * 전사하다 빠진 낱말은 채우지 않는다. 그런 문장이 든 구간은 처음부터 고르지 않는다.
  */
@@ -30,7 +30,6 @@ export function normalizeSource(raw: string): string {
   return paragraphs
     .map((p) =>
       straightQuotes(p)
-        .replace(new RegExp(`\\([${HANJA}]+\\[[^\\]]+\\]\\)`, "g"), "")
         .replace(new RegExp(`[${HANJA}]+\\[([^\\]]+)\\]`, "g"), "$1")
         .replace(new RegExp(`\\([${HANJA}]+\\)`, "g"), "")
         .replace(/읍니(다|까)/g, "습니$1")
