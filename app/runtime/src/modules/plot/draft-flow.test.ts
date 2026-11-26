@@ -228,6 +228,11 @@ test("생성 지시: 과업마다 지시가 있고, 견본 작품의 고유한 �
   // 11.5절 (사용자 결정): 버릇은 하나, 대사는 옮기기 어렵게
   expect(taskText("draft_characters")).toContain("인물마다 하나만");
   expect(taskText("draft_style_examples")).toContain("그대로 옮기기 어렵게");
+  // 예시 장면: 상황이 먼저이고, 대사가 들어가고, 서술하는 사람은 시점 인물이다 (사용자 지적 2026-11-26)
+  const ex = taskText("draft_style_examples");
+  for (const p of ["상황이 먼저다", "큰따옴표 대사로 한 번은 넣는다", "서술하는 사람은 어느 인물의 예시에서나", "간추리지 않는다"]) expect(ex).toContain(p);
+  // 2026-11-16의 결정은 그대로 둔다
+  expect(ex).toContain("짧은 문장을 연달아 놓지 않는다. 대명사 대신 관계가 드러나는 호칭을 쓴다.");
 });
 
 test("생성 지시: 승인한 단계는 고른 답만 싣는다", () => {
