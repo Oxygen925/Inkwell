@@ -89,19 +89,6 @@ export function mockDraftReply(task: string): string | undefined {
       });
     case "draft_style_examples":
       return JSON.stringify({ examples: c.examples.map((e) => ({ ...e, character: n(e.character) })), principles: c.principles });
-    case "draft_style_voice":
-      return JSON.stringify({
-        voice: "",
-        banned: c.banned,
-        picks: [
-          {
-            label: "문체 예문",
-            options: ["선착장의 판자가 젖어 있었다. 나는 가방 끈을 고쳐 쥐었다.", "안개가 짙었다. 섬은 기억보다 작았고, 냄새는 기억보다 진했다.", "배에서 내리자마자 신발 밑창으로 소금기가 배어들었다."],
-            answer: "",
-            target: { kind: "voice" },
-          },
-        ],
-      });
   }
   return undefined;
 }
@@ -109,7 +96,7 @@ export function mockDraftReply(task: string): string | undefined {
 /** 다시 만들 항목의 지시 머리(# 이번 단계: …) → 그 단계의 mock 과업 */
 const STAGE_HEAD: Record<string, string> = {
   "질문": "draft_questions", "배경과 규칙": "draft_world", "인물": "draft_characters", "관계와 비밀": "draft_relations",
-  "줄거리 뼈대": "draft_plot_beats", "장별 아웃라인": "draft_plot_chapters", "인물별 예시와 서술 원칙": "draft_style_examples", "문체 예문과 금지 표현": "draft_style_voice",
+  "줄거리 뼈대": "draft_plot_beats", "장별 아웃라인": "draft_plot_chapters", "인물별 예시와 서술 원칙": "draft_style_examples",
 };
 
 /**

@@ -216,8 +216,7 @@ export type PickTarget =
 	| { kind: 'answer' }
 	| { kind: 'trait'; character: string; attr: string }
 	| { kind: 'secret'; owner: string; attr: string; knownTo: string[] }
-	| { kind: 'beat'; title: string }
-	| { kind: 'voice' };
+	| { kind: 'beat'; title: string };
 export interface DraftPick {
 	id: string;
 	label: string;
@@ -256,9 +255,6 @@ export interface StageValues {
 	style: {
 		examples: { character: string; scenes: string[]; lines: string[] }[];
 		principles: TitledText[];
-		voice: string;
-		banned: { phrase: string; replace?: string }[];
-		picks: DraftPick[];
 	};
 }
 export interface DraftStageView {
@@ -289,7 +285,7 @@ export type SetupEvent =
 	| { type: 'setup.changed'; stage: string; why: string; note?: string; job?: string }
 	| { type: 'setup.delta'; stage: string; text: string; kind?: 'chat'; job?: string }
 	| { type: 'setup.failed'; stage: string; error: string; job?: string };
-export const PART_LABEL: Record<string, string> = { main: '', beats: '뼈대', chapters: '장별 아웃라인', examples: '예시와 서술 원칙', voice: '문체 예문과 금지 표현' };
+export const PART_LABEL: Record<string, string> = { main: '', beats: '뼈대', chapters: '장별 아웃라인', examples: '예시와 서술 원칙' };
 
 // ── 문체 실험 (runtime/src/core/style/lab.ts)
 export interface LabModel {

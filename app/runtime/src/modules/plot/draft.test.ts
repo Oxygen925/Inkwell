@@ -129,8 +129,6 @@ describe("초안을 bible로 바꾸기", () => {
     c.examples[0]!.lines.push("\"그건 제가 판단할게요.\"");
     c.secrets.push({ owner: "ent_okseon", attr: "장부", text: "마을 장부를 따로 갖고 있다", knownTo: ["ent_okseon"] });
     c.chapters = [{ title: "귀향", points: ["윤하가 섬에 도착한다.", "도현이 질문을 피한다."] }];
-    c.voice = "안개가 낮게 깔린 아침이었다.\r\n\r\n나는 걸음을 늦췄다.";
-    c.banned = [{ phrase: "심장이 쿵쾅거렸다", replace: "가슴이 뛰었다" }, { phrase: "알 수 없는 감정" }];
     const { bible, files, cleanup } = convert(c);
     try {
       expect(bible.warnings).toEqual([]);
@@ -149,8 +147,11 @@ describe("초안을 bible로 바꾸기", () => {
       expect(bible.facts.find((f) => f.id === "ent_okseon.장부")?.audience).toEqual(["ent_okseon"]);
       expect(files["plan/outline.md"]).toContain("# 줄거리 뼈대\n- 귀향: 윤하가");
       expect(files["plan/outline.md"]).toContain("# 1장 귀향\n- 윤하가 섬에 도착한다.\n- 도현이 질문을 피한다.");
-      expect(files["bible/voice.md"]).toBe("안개가 낮게 깔린 아침이었다.\n\n나는 걸음을 늦췄다.\n");
-      expect(bible.banned.filter((b) => b.by === "author").map((b) => [b.label, b.replace])).toEqual([["심장이 쿵쾅거렸다", "가슴이 뛰었다"], ["알 수 없는 감정", undefined]]);
+      // 문체 예문과 금지 표현은 초안이 쓰지 않는다 (사용자 결정 2026-11-26). 작품을 만들 때의 파일을 건드리지 않는다
+      expect("bible/voice.md" in files).toBe(false);
+      expect("bible/banned.md" in files).toBe(false);
+      expect(bible.voice).toBe("");
+      expect(bible.banned.filter((b) => b.by === "author")).toEqual([]);
     } finally {
       cleanup();
     }
@@ -190,20 +191,9 @@ describe("초안 검사", () => {
     expect(validateDraft(c, STATUS).join("\n")).toContain("비밀 '건강'은 상태 속성 이름이라 쓸 수 없습니다");
     expect(validateDraft(c)).toEqual([]);
   });
-  test("금지 표현: 너무 짧거나 치환 표지, 정규식 꼴이면 막는다", () => {
-    expect(broken((c) => (c.banned = [{ phrase: "해" }]))).toContain("너무 짧아");
-    expect(broken((c) => (c.banned = [{ phrase: "문득", replace: "갑자기" }]))).toContain("2자 표현에는 바꿔 쓸 말을 붙일 수 없습니다");
-    // 2자는 치환 없이만 받는다
-    const two = haemudo();
-    two.banned = [{ phrase: "문득" }, { phrase: "눈동자가 떨렸다", replace: "눈을 피했다" }];
-    expect(validateDraft(two)).toEqual([]);
-    expect(draftToBible(two).files["bible/banned.md"]).toBe("# 금지 표현\n- 문득\n- 눈동자가 떨렸다 => 눈을 피했다\n");
-  });
   test("제목은 비어 있어도 된다", () => {
     const c = haemudo();
     c.title = "";
     expect(validateDraft(c)).toEqual([]);
-    expect(broken((c) => (c.banned = [{ phrase: "가 => 나" }]))).toContain("'=>'를 쓸 수 없습니다");
-    expect(broken((c) => (c.banned = [{ phrase: "/눈동자가 떨렸다/" }]))).toContain("정규식 꼴");
   });
 });

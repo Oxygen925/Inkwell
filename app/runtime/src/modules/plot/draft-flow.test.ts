@@ -1,7 +1,7 @@
 // 작품 초안 만들기의 단계 엔진을 mock으로 끝까지 돌린다 (8부 8절 3단계)
 
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadBible } from "../../core/bible.ts";
@@ -27,10 +27,10 @@ async function gen(id: string, stage: StageId, part?: string) {
   await engine.wait(id);
 }
 const stageOf = (id: string, stage: StageId) => engine.draftView(id).stages.find((s) => s.id === stage)!;
-/** 모든 후보에서 첫 번째를 고른다 (mock의 첫 번째가 haemudo의 원래 값). 문체 예문은 비워 둔다 */
+/** 모든 후보에서 첫 번째를 고른다 (mock의 첫 번째가 haemudo의 원래 값) */
 function pickFirst(id: string, stage: StageId) {
   const v = structuredClone(stageOf(id, stage).value) as { picks: DraftPick[] };
-  for (const p of v.picks) p.answer = p.target.kind === "voice" ? "" : p.options[0]!;
+  for (const p of v.picks) p.answer = p.options[0]!;
   engine.draftEdit(id, stage, v);
 }
 async function throughStage(id: string, stage: StageId) {
@@ -39,9 +39,8 @@ async function throughStage(id: string, stage: StageId) {
     pickFirst(id, "plot");
     await gen(id, "plot", "chapters");
   } else if (stage === "style") {
+    // 말투와 문체는 예시와 서술 원칙 한 부분뿐이고 후보가 없다 (사용자 결정 2026-11-26)
     await gen(id, "style", "examples");
-    await gen(id, "style", "voice");
-    pickFirst(id, "style");
   } else {
     await gen(id, stage);
     pickFirst(id, stage);
@@ -72,7 +71,12 @@ test("전제부터 확정까지 mock으로 돌면 손으로 옮긴 haemudo bible
   });
   expect(shape(made)).toEqual(shape(ref));
   expect(readFileSync(join(root, id, "plan", "outline.md"), "utf8")).toContain("# 1장 귀향");
-  expect(readFileSync(join(root, id, "draft", "calls.jsonl"), "utf8").split("\n").filter(Boolean).length).toBe(8);
+  expect(readFileSync(join(root, id, "draft", "calls.jsonl"), "utf8").split("\n").filter(Boolean).length).toBe(7);
+  // 문체 예문과 금지 표현은 초안이 만들지 않는다. 작품을 만들 때의 빈 파일 그대로다 (사용자 결정 2026-11-26)
+  expect(r.ok && r.files.some((f) => f.endsWith("voice.md") || f.endsWith("banned.md"))).toBe(false);
+  expect(readFileSync(join(root, id, "bible", "voice.md"), "utf8")).toBe("");
+  expect(readFileSync(join(root, id, "bible", "banned.md"), "utf8")).toBe("# 금지 표현\n");
+  expect(stageOf(id, "style").parts.map((p) => p.name)).toEqual(["examples"]);
   // \uBC18\uC804\uACFC \uACB0\uB9D0\uC740 outline.md\uAC00 \uC544\uB2C8\uB77C ending.md\uC5D0 (\uC0AC\uC6A9\uC790 \uACB0\uC815 2026-11-19)
   const ending = readFileSync(join(root, id, "plan", "ending.md"), "utf8");
   expect(ending).toContain("# \uBC18\uC804\uACFC \uACB0\uB9D0");
@@ -217,7 +221,7 @@ test("확정 검사에 걸리면 작품에 쓰지 않고 문제를 돌려준다"
 });
 
 test("생성 지시: 과업마다 지시가 있고, 견본 작품의 고유한 낱말을 넣지 않는다", () => {
-  const tasks = ["draft_questions", "draft_world", "draft_characters", "draft_relations", "draft_plot_beats", "draft_plot_chapters", "draft_style_examples", "draft_style_voice", "draft_chat", "draft_redo"];
+  const tasks = ["draft_questions", "draft_world", "draft_characters", "draft_relations", "draft_plot_beats", "draft_plot_chapters", "draft_style_examples", "draft_chat", "draft_redo"];
   expect([...DRAFT_TASKS].sort()).toEqual([...tasks].sort());
   const all = [DRAFT_SYSTEM, ...tasks.map((t) => taskText(t))].join("\n");
   for (const w of ["해무", "교정", "교열", "볼펜", "열쇠", "순경", "파출소", "이장", "소금", "갯벌", "돋보기", "윤하", "도현", "옥선", "정호", "안개", "등대", "선착장", "수첩", "실종"]) expect(all).not.toContain(w);
@@ -249,7 +253,9 @@ test("생성 지시: 검증에서 나온 보완(속성 이름, 비밀 누설, �
   expect(taskText("draft_chat")).not.toContain("JSON 객체 하나로만");
   expect(taskText("draft_world", false)).not.toContain("JSON 객체 하나로만");
   expect(taskText("draft_characters")).toContain("말의 결이 겹치지 않게");
-  expect(taskText("draft_style_voice")).toContain("서로 다른 종류의 순간");
+  // 문체 예문과 금지 표현을 만드는 과업은 없다 (사용자 결정 2026-11-26)
+  expect(() => taskText("draft_style_voice")).toThrow();
+  expect(DRAFT_SYSTEM).not.toContain("문체 예문");
   // obvious는 값에 남지 않는다
   const v = normalizeValue("world", { obvious: "x", places: [], rules: [], picks: [] }) as unknown as Record<string, unknown>;
   expect("obvious" in v).toBe(false);
@@ -272,8 +278,8 @@ test("생성 지시: 하네스의 기본 집필 원칙과 기본 금지 표현�
   expect(DRAFT_SYSTEM).toContain("번역투를 쓰지 않는다");
   expect(DRAFT_SYSTEM).toContain("피식 웃");
   expect(DRAFT_SYSTEM).not.toContain("(?:");
-  // 예시와 문체 예문: 본문 집필 원칙 전체 (화자 표식 문구는 뺀다)
-  for (const t of ["draft_style_examples", "draft_style_voice"]) {
+  // 인물별 예시: 본문 집필 원칙 전체 (화자 표식 문구는 뺀다)
+  for (const t of ["draft_style_examples"]) {
     expect(taskText(t)).toContain("# 본문 집필 원칙");
     expect(taskText(t)).toContain("대사마다 반응 문단을 붙이지 않는다");
     expect(taskText(t)).not.toContain("화자 표식");
@@ -462,4 +468,76 @@ test("골라 다시 뽑기: 다시 만들 항목의 지금 값은 숨기고 버�
   expect(user).toContain("(다시 만들 자리: characters:1)");
   // 답의 형식은 다시 뽑기 과업의 것 하나만
   expect(user.split("JSON 객체 하나로만").length).toBe(2);
+});
+
+test("옛 초안: 뺀 '문체 예문과 금지 표현' 부분의 값이 남아 있어도 읽히고, 승인과 확정이 된다 (2026-11-26)", async () => {
+  const id = "d-legacy";
+  engine.draftStart(id, PREMISE);
+  for (const s of ["questions", "world", "characters", "relations", "plot"] as StageId[]) await throughStage(id, s);
+  await gen(id, "style", "examples");
+  // 옛 꼴로 되돌려 쓴다: voice 부분, 답이 빈 문체 예문 후보, 금지 표현, 바뀜 표시, 이전 결과
+  const file = join(root, id, "draft", "stages", "style.json");
+  const f = JSON.parse(readFileSync(file, "utf8")) as { value: Record<string, unknown>; parts: Record<string, string>; partsStale: string[]; history: unknown[] };
+  const old = {
+    ...f.value,
+    voice: "옛 문체 예문 칸",
+    banned: [{ phrase: "심장이 쿵쾅거렸다", replace: "가슴이 뛰었다" }],
+    picks: [{ id: "p1", label: "문체 예문", options: ["가 예문", "나 예문", "다 예문"], answer: "", target: { kind: "voice" } }],
+  };
+  f.history.push({ at: "2026-11-20T00:00:00.000Z", why: "generate", value: old, parts: { ...f.parts, voice: "2026-11-20T00:00:00.000Z" } });
+  f.value = old;
+  f.parts = { ...f.parts, voice: "2026-11-20T00:00:00.000Z" };
+  f.partsStale = ["voice"];
+  writeFileSync(file, JSON.stringify(f));
+
+  const st = stageOf(id, "style");
+  expect(st.status).toBe("generated");
+  expect(st.parts).toEqual([{ name: "examples", generated: f.parts.examples!, stale: false }]);
+  expect(Object.keys(st.value as object).sort()).toEqual(["examples", "principles"]);
+  // 이전 결과로 되돌려도 뺀 값은 돌아오지 않는다
+  engine.draftRestore(id, "style", st.history.at(-1)!.index);
+  expect(Object.keys(stageOf(id, "style").value as object).sort()).toEqual(["examples", "principles"]);
+  // 답이 빈 옛 문체 예문 후보가 승인을 막지 않는다
+  engine.draftApprove(id, "style");
+  expect(stageOf(id, "style").status).toBe("approved");
+  // 다른 단계의 지시에 실리는 값에도 없다
+  await gen(id, "world");
+  const worldCall = readFileSync(join(root, id, "draft", "calls.jsonl"), "utf8").split("\n").filter(Boolean).at(-1)!;
+  expect(worldCall).toContain("## 말투와 문체");
+  expect(worldCall).not.toContain("옛 문체 예문 칸");
+  expect(worldCall).not.toContain("심장이 쿵쾅거렸다");
+  pickFirst(id, "world");
+  engine.draftApprove(id, "world");
+  for (const s of ["characters", "relations", "plot", "style"] as StageId[]) if (stageOf(id, s).status !== "approved") engine.draftApprove(id, s);
+  const r = engine.draftFinalize(id);
+  expect(r).toMatchObject({ ok: true });
+  expect(readFileSync(join(root, id, "bible", "voice.md"), "utf8")).toBe("");
+});
+
+test("옛 초안: 승인해 둔 값이 옛 꼴이어도 승인 상태가 풀리지 않고, 뺀 부분만 만든 단계는 빈 단계로 읽는다 (2026-11-26)", async () => {
+  const id = "d-legacy2";
+  engine.draftStart(id, PREMISE);
+  await throughStage(id, "questions");
+  await throughStage(id, "style");
+  const dir = join(root, id, "draft");
+  const extra = { voice: "", banned: [{ phrase: "알 수 없는 감정" }], picks: [{ id: "p1", label: "문체 예문", options: ["가", "나", "다"], answer: "나", target: { kind: "voice" } }] };
+  const file = JSON.parse(readFileSync(join(dir, "stages", "style.json"), "utf8")) as { value: Record<string, unknown>; parts: Record<string, string> };
+  const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8")) as { stages: Record<string, { approved: Record<string, unknown> }> };
+  file.value = { ...file.value, ...extra };
+  file.parts = { ...file.parts, voice: "2026-11-20T00:00:00.000Z" };
+  state.stages.style!.approved = { ...state.stages.style!.approved, ...extra };
+  writeFileSync(join(dir, "stages", "style.json"), JSON.stringify(file));
+  writeFileSync(join(dir, "state.json"), JSON.stringify(state));
+  expect(stageOf(id, "style").status).toBe("approved");
+  // 다시 승인해도 값이 같으므로 다른 단계에 바뀜 표시가 붙지 않는다
+  await throughStage(id, "world");
+  engine.draftApprove(id, "style");
+  expect(stageOf(id, "world").status).toBe("approved");
+
+  // 뺀 부분만 만들어 둔 경우
+  writeFileSync(join(dir, "stages", "style.json"), JSON.stringify({ value: { examples: [], principles: [], ...extra }, parts: { voice: "2026-11-20T00:00:00.000Z" }, partsStale: [], history: [] }));
+  const st = stageOf(id, "style");
+  expect(st.status).toBe("empty");
+  expect(st.value).toBeUndefined();
+  expect(() => engine.draftApprove(id, "style")).toThrow(/승인할 내용이 없습니다/);
 });

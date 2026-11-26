@@ -58,7 +58,7 @@ const dump = (label: string, calls: { recipe: string; messages: { role: string; 
     };
     const pick = (stage: StageId) => {
       const v = structuredClone(engine.draftView(id).stages.find((s) => s.id === stage)!.value) as { picks: DraftPick[] };
-      for (const p of v.picks) p.answer = p.target.kind === "voice" ? "" : p.options[0]!;
+      for (const p of v.picks) p.answer = p.options[0]!;
       engine.draftEdit(id, stage, v);
     };
     await gen("questions");
@@ -81,8 +81,6 @@ const dump = (label: string, calls: { recipe: string; messages: { role: string; 
     await gen("plot", { part: "chapters" });
     engine.draftApprove(id, "plot");
     await gen("style", { part: "examples" });
-    await gen("style", { part: "voice" });
-    pick("style");
     engine.draftApprove(id, "style");
     dump("draft", readCalls(join(root, id, "draft", "calls.jsonl")));
     engine.draftFinalize(id);

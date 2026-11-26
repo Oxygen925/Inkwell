@@ -13,8 +13,6 @@
 				return `${t.owner}가 숨기는 사실 '${t.attr}' · 아는 사람: ${t.knownTo.join(', ') || '없음'}`;
 			case 'beat':
 				return `줄거리 마디 '${t.title}'`;
-			case 'voice':
-				return '문체 예문 (비워 두고 승인할 수 있습니다)';
 			default:
 				return '';
 		}
@@ -29,7 +27,7 @@
 			<button class="option" class:on={pick.answer === o} {disabled} onclick={() => (pick.answer = o)}>{o}</button>
 		{/each}
 	</div>
-	<textarea rows={pick.target.kind === 'voice' ? 6 : 2} bind:value={pick.answer} placeholder="후보를 고르거나 직접 쓰세요" {disabled} aria-label="{pick.label} 답"></textarea>
+	<textarea rows={2} bind:value={pick.answer} placeholder="후보를 고르거나 직접 쓰세요" {disabled} aria-label="{pick.label} 답"></textarea>
 </div>
 
 <style>

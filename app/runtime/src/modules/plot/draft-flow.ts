@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Assembled } from "../../core/assemble/assemble.ts";
 import { DRAFT_SYSTEM, STAGE_INPUT_LABEL, taskText } from "./draft-prompts.ts";
-import type { DraftBanned, DraftBeat, DraftChapter, DraftContent, DraftFact, DraftRegister, DraftRule } from "./draft.ts";
+import type { DraftBeat, DraftChapter, DraftContent, DraftFact, DraftRegister, DraftRule } from "./draft.ts";
 import { nowIso, writeJsonAtomic } from "../../core/util.ts";
 
 export const STAGES = ["premise", "questions", "world", "characters", "relations", "plot", "style"] as const;
@@ -17,19 +17,21 @@ export const STAGE_LABEL: Record<StageId, string> = {
   premise: "전제", questions: "질문", world: "배경과 규칙", characters: "인물", relations: "관계와 비밀", plot: "줄거리", style: "말투와 문체",
 };
 
-/** 단계마다 만드는 부분. 뒤 부분은 앞 부분의 후보를 고른 뒤 만든다 (줄거리: 뼈대 → 장별 아웃라인. 사용자 결정 2026-11-16) */
+/**
+ * 단계마다 만드는 부분. 뒤 부분은 앞 부분의 후보를 고른 뒤 만든다 (줄거리: 뼈대 → 장별 아웃라인. 사용자 결정 2026-11-16).
+ * 말투와 문체의 '문체 예문과 금지 표현' 부분은 뺐다 (사용자 결정 2026-11-26). 부분 이름 examples는 옛 초안이 그대로 읽히게 남긴다
+ */
 export const STAGE_PARTS: Record<StageId, string[]> = {
-  premise: [], questions: ["main"], world: ["main"], characters: ["main"], relations: ["main"], plot: ["beats", "chapters"], style: ["examples", "voice"],
+  premise: [], questions: ["main"], world: ["main"], characters: ["main"], relations: ["main"], plot: ["beats", "chapters"], style: ["examples"],
 };
 /** 부분의 이름 (화면과 오류 문구) */
-export const PART_LABEL: Record<string, string> = { main: "본문", beats: "뼈대", chapters: "장별 아웃라인", examples: "예시와 서술 원칙", voice: "문체 예문과 금지 표현" };
+export const PART_LABEL: Record<string, string> = { main: "본문", beats: "뼈대", chapters: "장별 아웃라인", examples: "예시와 서술 원칙" };
 const partName = (p: string) => PART_LABEL[p] ?? p;
 /** 부분마다 바꾸는 값 */
 const PART_FIELDS: Record<string, string[]> = {
   "plot.beats": ["beats", "picks"],
   "plot.chapters": ["chapters"],
   "style.examples": ["examples", "principles"],
-  "style.voice": ["voice", "banned", "picks"],
 };
 /** 순서대로 승인하는 단계 (사용자 결정 2026-11-18). 나머지 단계는 이 둘을 승인한 뒤 아무 순서로 만든다 */
 export const FIXED_STAGES: readonly StageId[] = ["premise", "questions"];
@@ -49,8 +51,7 @@ export type PickTarget =
   | { kind: "answer" }
   | { kind: "trait"; character: string; attr: string }
   | { kind: "secret"; owner: string; attr: string; knownTo: string[] }
-  | { kind: "beat"; title: string }
-  | { kind: "voice" };
+  | { kind: "beat"; title: string };
 
 /** 서로 다른 후보 여러 개에서 하나를 고르거나 직접 쓴다. answer가 최종 값이다 (고른 뒤에도 고칠 수 있다) */
 export interface DraftPick {
@@ -61,8 +62,8 @@ export interface DraftPick {
   target: PickTarget;
 }
 
-/** 문체 예문은 비워 둘 수 있다. 나머지 후보는 답해야 승인한다 */
-const pickDone = (p: DraftPick) => !!p.answer.trim() || p.target.kind === "voice";
+/** 후보는 답해야 승인한다 */
+const pickDone = (p: DraftPick) => !!p.answer.trim();
 
 // ── 단계 값
 
@@ -118,10 +119,6 @@ export interface PlotValue {
 export interface StyleValue {
   examples: { character: string; scenes: string[]; lines: string[] }[];
   principles: DraftRule[];
-  /** 옛 초안의 문체 예문 칸. 이제는 문체 예문 후보의 답만 쓴다 (사용자 결정 2026-11-19). 답이 비었을 때만 쓴다 */
-  voice: string;
-  banned: DraftBanned[];
-  picks: DraftPick[];
 }
 export interface StageValues {
   premise: PremiseValue;
@@ -156,8 +153,6 @@ function target(x: unknown): PickTarget {
       return { kind: "secret", owner: str(t.owner), attr: str(t.attr), knownTo: strs(t.knownTo) };
     case "beat":
       return { kind: "beat", title: str(t.title) };
-    case "voice":
-      return { kind: "voice" };
     default:
       return { kind: "answer" };
   }
@@ -226,9 +221,7 @@ export function normalizeValue<S extends StageId>(stage: S, raw: unknown): Stage
         return { character: str(o.character), scenes: strs(o.scenes), lines: strs(o.lines) };
       }),
       principles: rules(r.principles),
-      voice: typeof r.voice === "string" ? r.voice.replace(/\r\n?/g, "\n").trim() : "",
-      banned: arr(r.banned).map((b) => (typeof b === "string" ? { phrase: b.trim() } : { phrase: str(obj(b).phrase), ...(str(obj(b).replace) ? { replace: str(obj(b).replace) } : {}) })),
-      picks: picks(r.picks),
+      // 옛 초안의 voice, banned, 문체 예문 후보(picks)는 여기서 떨어진다 (사용자 결정 2026-11-26)
     }),
   };
   return v[stage]() as StageValues[S];
@@ -245,7 +238,6 @@ const ITEM_FIELDS: Record<string, string[]> = {
   "plot.beats": ["beats", "picks"],
   "plot.chapters": ["chapters"],
   "style.examples": ["examples", "principles"],
-  "style.voice": ["banned", "picks"],
 };
 
 /** 그 부분의 지금 항목들 */
@@ -347,6 +339,14 @@ function leaves(x: unknown, out: string[] = []): string[] {
 }
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
+/**
+ * 옛 초안의 값을 지금 꼴로 읽는다. 말투와 문체에서 뺀 문체 예문, 금지 표현, 문체 예문 후보가 떨어진다 (사용자 결정 2026-11-26).
+ * 파일을 고쳐 쓰지는 않는다. 작가가 그 단계를 저장하거나 승인할 때 지금 꼴로 남는다
+ */
+function legacyValue(stage: StageId, value: unknown): unknown {
+  return stage === "style" && value !== undefined ? normalizeValue("style", value) : value;
+}
+
 export class DraftStore {
   constructor(readonly dir: string) {}
 
@@ -358,7 +358,12 @@ export class DraftStore {
   }
   state(): DraftState {
     if (!this.exists()) throw new DraftError(404, "초안이 없습니다");
-    return JSON.parse(readFileSync(join(this.dir, "state.json"), "utf8")) as DraftState;
+    const st = JSON.parse(readFileSync(join(this.dir, "state.json"), "utf8")) as DraftState;
+    for (const s of STAGES) {
+      const a = st.stages[s];
+      if (a?.approved !== undefined) a.approved = legacyValue(s, a.approved);
+    }
+    return st;
   }
   private saveState(s: DraftState) {
     writeJsonAtomic(join(this.dir, "state.json"), s);
@@ -366,7 +371,19 @@ export class DraftStore {
   file(stage: StageId): StageFile {
     const p = join(this.dir, "stages", `${stage}.json`);
     const f = existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as Partial<StageFile>) : {};
-    return { parts: {}, partsStale: [], history: [], ...f };
+    // 이제 없는 부분(옛 초안의 '문체 예문과 금지 표현')의 기록과 값은 읽을 때 떨어뜨린다. 승인한 값(state)도 같은 꼴로 읽으므로 둘이 어긋나지 않는다
+    const known = STAGE_PARTS[stage];
+    const keep = (parts: Record<string, string> | undefined) => Object.fromEntries(Object.entries(parts ?? {}).filter(([k]) => known.includes(k)));
+    const out: StageFile = {
+      ...f,
+      parts: keep(f.parts),
+      partsStale: (f.partsStale ?? []).filter((x) => known.includes(x)),
+      history: (f.history ?? []).map((h) => ({ ...h, value: legacyValue(stage, h.value), parts: keep(h.parts) })),
+    };
+    if (out.value !== undefined) out.value = legacyValue(stage, out.value);
+    // 뺀 부분만 만들어 둔 옛 초안이면 아직 만들지 않은 단계로 읽는다
+    if (Object.keys(f.parts ?? {}).length && !Object.keys(out.parts).length) delete out.value;
+    return out;
   }
   private saveFile(stage: StageId, f: StageFile) {
     writeJsonAtomic(join(this.dir, "stages", `${stage}.json`), f);
@@ -666,8 +683,6 @@ export function assembleDraft(v: StageValues): { content: DraftContent; problems
     chapters: v.plot.chapters,
     examples: v.style.examples.map((e) => ({ character: who(e.character, "예시"), scenes: e.scenes, lines: e.lines })),
     principles: v.style.principles,
-    voice: v.style.voice,
-    banned: v.style.banned,
   };
 
   // 고른 후보를 제자리에 넣는다. 단계 순서대로 넣어 결과가 늘 같게 한다
@@ -676,7 +691,7 @@ export function assembleDraft(v: StageValues): { content: DraftContent; problems
     for (const p of ps) {
       const t = p.target;
       const answer = p.answer.trim();
-      if (!answer && t.kind !== "voice") {
+      if (!answer) {
         problems.push(`${STAGE_LABEL[s]}: 후보 '${p.label}'을(를) 고르지 않았습니다`);
         continue;
       }
@@ -692,10 +707,6 @@ export function assembleDraft(v: StageValues): { content: DraftContent; problems
         case "beat":
           // 반전과 결말은 뼈대와 따로 둔다. 기획에는 마지막 장에서만 싣는다 (사용자 결정 2026-11-19)
           (content.ending ??= []).push({ title: t.title || undefined, text: answer });
-          break;
-        case "voice":
-          // 문체 예문은 후보의 답 하나로 정한다. 답이 비면 옛 칸의 값을 남긴다 (빈 답이 덮어쓰지 않게)
-          if (answer) content.voice = answer;
           break;
         case "answer":
           break;

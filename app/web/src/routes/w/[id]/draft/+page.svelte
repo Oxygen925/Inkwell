@@ -30,8 +30,7 @@
 		'relations.main': ['relations', 'secrets', 'address', 'picks'],
 		'plot.beats': ['beats', 'picks'],
 		'plot.chapters': ['chapters'],
-		'style.examples': ['examples', 'principles'],
-		'style.voice': ['banned', 'picks']
+		'style.examples': ['examples', 'principles']
 	};
 	const partOf = (stage: StageId, key: string) => {
 		const field = key.split(':')[0]!;

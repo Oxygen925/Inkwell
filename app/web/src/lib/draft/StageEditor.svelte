@@ -187,23 +187,6 @@
 	<button {disabled} onclick={() => style.examples.push({ character: '', scenes: [], lines: [] })}>+ 인물 예시</button>
 	<h3>서술 원칙</h3>
 	<Titled bind:items={style.principles} label="원칙" {disabled} field="principles" bind:keep onredo={onredo ? redo : undefined} {tools} {busyKeys} />
-	<h3>금지 표현</h3>
-	{#each style.banned as b, i (i)}
-		<div class="row">
-			<input bind:value={b.phrase} placeholder="표현 (2자 이상)" {disabled} aria-label="금지 표현" />
-			<span>→</span>
-			<input
-				value={b.replace ?? ''}
-				oninput={(e) => (b.replace = (e.target as HTMLInputElement).value || undefined)}
-				placeholder="바꿔 쓸 말 (3자 이상 표현만, 비워도 됨)"
-				{disabled}
-				aria-label="바꿔 쓸 말"
-			/>
-			{#if onredo}<ItemTools key="banned:{i}" bind:keep onredo={redo} disabled={!tools} {busyKeys} />{/if}
-			<button class="x" {disabled} onclick={() => drop(style.banned, "banned", i)}>×</button>
-		</div>
-	{/each}
-	<button {disabled} onclick={() => style.banned.push({ phrase: '' })}>+ 금지 표현</button>
 {/if}
 
 {#if stage !== 'premise' && withPicks.picks?.length}

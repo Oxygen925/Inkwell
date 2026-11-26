@@ -82,11 +82,6 @@ export interface DraftChapter {
   points: string[];
 }
 
-export interface DraftBanned {
-  phrase: string;
-  replace?: string;
-}
-
 export interface DraftContent {
   title: string;
   genre?: string;
@@ -105,9 +100,6 @@ export interface DraftContent {
   examples: DraftExample[];
   /** 서술 원칙. 작품 고유한 것만 */
   principles: DraftRule[];
-  /** 문체 예문. 비워 둘 수 있다 */
-  voice: string;
-  banned: DraftBanned[];
 }
 
 export interface DraftBible {
@@ -219,16 +211,6 @@ export function validateDraft(c: DraftContent, statusAttrs: string[] = []): stri
   }
   for (const e of c.examples) if (!person(e.character)) out.push(`예시: 없는 인물 ${e.character}의 것입니다`);
   for (const r of [...c.rules, ...c.principles]) if (!line(r.text)) out.push("내용이 빈 규칙이나 서술 원칙이 있습니다");
-  for (const b of c.banned) {
-    const p = line(b.phrase);
-    if (!p) out.push("금지 표현: 빈 항목이 있습니다");
-    else if (p.includes("=>")) out.push(`금지 표현 '${p}': '=>'를 쓸 수 없습니다`);
-    else if (/^\/.+\/$/.test(p)) out.push(`금지 표현 '${p}': 정규식 꼴은 초안에서 쓰지 않습니다`);
-    // 금지 표현은 낱말 경계 없이 글자열로 찾는다. 짧으면 다른 낱말 속에서 걸리므로
-    // 2자는 받되 자동 치환은 붙이지 못하게 한다 (잘못 걸려도 글자가 기계적으로 바뀌지는 않는다)
-    else if (p.replace(/\s/g, "").length < 2) out.push(`금지 표현 '${p}': 너무 짧아 다른 낱말 속에서 걸립니다 (2자 이상)`);
-    else if (p.replace(/\s/g, "").length < 3 && line(b.replace)) out.push(`금지 표현 '${p}': 2자 표현에는 바꿔 쓸 말을 붙일 수 없습니다 (3자 이상)`);
-  }
   return out;
 }
 
@@ -281,8 +263,8 @@ export function draftToBible(c: DraftContent, statusAttrs: string[] = []): Draft
   const titled = (r: DraftRule) => `- ${r.title && line(r.title) ? `${line(r.title)}: ` : ""}${line(r.text)}`;
   files["bible/rules.md"] = `# 세계 규칙\n${c.rules.map(titled).join("\n")}\n`;
   files["bible/instructions.md"] = `${[...(line(c.genre) ? [`- 장르: ${line(c.genre)}`] : []), `- ${line(c.pov)}`, ...c.principles.map(titled)].join("\n")}\n`;
-  files["bible/voice.md"] = c.voice.trim() ? `${c.voice.replace(/\r\n?/g, "\n").trim()}\n` : "";
-  files["bible/banned.md"] = `# 금지 표현\n${c.banned.map((b) => `- ${line(b.phrase)}${line(b.replace) ? ` => ${line(b.replace)}` : ""}\n`).join("")}`;
+  // 문체 예문(voice.md)과 금지 표현(banned.md)은 초안이 만들지 않는다 (사용자 결정 2026-11-26).
+  // 작품을 만들 때 빈 파일이 이미 있다. 여기서 쓰지 않으므로 작가가 손으로 채운 것을 덮어쓰지도 않는다
 
   const outline: string[] = [];
   if (c.beats.length) outline.push(`# 줄거리 뼈대\n${c.beats.map(titled).join("\n")}`);
