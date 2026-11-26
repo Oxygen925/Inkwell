@@ -297,13 +297,31 @@ export interface LabModel {
 	model: string;
 	effort?: string;
 }
+export interface LabSource {
+	author: string;
+	work: string;
+	year: number;
+	url: string;
+	basis: string;
+}
 export interface LabTag {
 	key: string;
 	label: string;
 }
 export interface LabOverview {
 	defaults: { rules: string; repeats: number; model: LabModel };
-	fixtures: { id: string; genre: string; title: string; scenes: { id: string; label: string }[] }[];
+	fixtures: {
+		id: string;
+		genre: string;
+		title: string;
+		scenes: { id: string; label: string }[];
+		/** 따로 골라야 들어가는 묶음 (원작 묶음) */
+		optIn: boolean;
+		source?: LabSource;
+		/** 원작 장면의 수와, 그 가운데 이미 표를 던져 본 것의 수 */
+		references: number;
+		referencesSeen: number;
+	}[];
 	tags: LabTag[];
 	/** 채택 기준: 승패가 갈린 표의 수, 같은 안이 앞서야 하는 장르의 수 */
 	adopt: { votes: number; genres: number };
@@ -335,15 +353,21 @@ export interface LabPair {
 	label: string;
 	genre: string;
 	round: number;
-	left: LabSample;
-	right: LabSample;
-	vote?: { choice: LabChoice; left: LabNote; right: LabNote };
+	/** 놓인 순서의 글. 둘이면 두 안의 글, 셋이면 원작이 하나 섞여 있다 (어느 것인지는 오지 않는다) */
+	items: LabSample[];
+	/** 두 글이면 choice, 세 글이면 best와 worst(놓인 자리). notes는 놓인 순서대로다 */
+	vote?: { choice?: LabChoice; best?: number; worst?: number | null; notes: LabNote[] };
 }
 export interface LabCount {
 	a: number;
 	b: number;
 	same: number;
 	neither: number;
+}
+export interface LabDuel {
+	win: number;
+	lose: number;
+	same: number;
 }
 export interface LabSummary {
 	pairs: number;
@@ -352,8 +376,18 @@ export interface LabSummary {
 	decisive: number;
 	overall: LabCount;
 	byGenre: Record<string, LabCount>;
-	tags: { a: Record<string, number>; b: Record<string, number> };
-	marks: { a: { text: string; n: number }[]; b: { text: string; n: number }[] };
+	tags: { a: Record<string, number>; b: Record<string, number>; ref: Record<string, number> };
+	marks: { a: { text: string; n: number }[]; b: { text: string; n: number }[]; ref: { text: string; n: number }[] };
+	/** 원작이 섞인 세 글 비교. counted는 그 원작을 처음 본 표, seen은 이미 본 원작이라 뺀 표 */
+	ref: {
+		trios: number;
+		counted: number;
+		seen: number;
+		best: number;
+		worst: number;
+		vs: { a: LabDuel; b: LabDuel };
+		shared: { label: string; a: number; b: number }[];
+	};
 	verdict: { enough: boolean; winner?: 'a' | 'b'; note: string };
 }
 export interface LabView {
@@ -362,7 +396,7 @@ export interface LabView {
 	created: string;
 	model: LabModel;
 	repeats: number;
-	fixtures: { id: string; genre: string; title: string }[];
+	fixtures: { id: string; genre: string; title: string; source?: LabSource }[];
 	a: { name: string; rules: string };
 	b: { name: string; rules: string };
 	diff: { onlyA: string[]; onlyB: string[] };

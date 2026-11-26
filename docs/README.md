@@ -30,7 +30,7 @@
 | `common/context.md` | 컨텍스트 조립. 블록, 예산, 구역과 캐시, 원문 창 | `core/assemble` |
 | `common/store.md` | 파일 저장, 노드, bible 형식, manuscript | `core/store.ts`, `bible.ts`, `tree.ts`, `retention.ts` |
 | `common/checks.md` | 찐빠 방어. 규칙과 등급, 화자 표식, 수리 사다리, LLM 검수 | `core/style/engine.ts`, `rules-prose.ts`, `core/speech.ts` |
-| `common/style.md` | 문체 교정 지침. 변경 기록에 문체 실험(두 안의 A/B 평가) | `core/style/engine.ts`(지침 계산, 판정), `rules-prose.ts`, `rules-plot.ts`, `lab.ts`, `lab-fixtures.ts` |
+| `common/style.md` | 문체 교정 지침. 변경 기록에 문체 실험(두 안의 A/B 평가) | `core/style/engine.ts`(지침 계산, 판정), `rules-prose.ts`, `rules-plot.ts`, `lab.ts`, `lab-fixtures.ts`, `lab-source.ts`(원작 발췌) |
 
 ### 장기 기억 모듈
 

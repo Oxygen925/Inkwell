@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { MOCK_VARIANT, mockScript } from "./core/mock.ts";
 import { stripTags } from "./core/speech.ts";
 import { Lab, LabError, type Pair } from "./core/style/lab.ts";
+import { LAB_FIXTURES } from "./core/style/lab-fixtures.ts";
+import { longestShared, normalizeSource } from "./core/style/lab-source.ts";
 import { WRITING_RULES } from "./core/style/rules-prose.ts";
 
 const MOCK = { backend: "mock" as const, model: "mock" };
@@ -81,10 +83,11 @@ describe("문체 실험", () => {
       expect(view.pairs).toHaveLength(2);
       for (const p of view.pairs) {
         const r = raw.find((x) => x.id === p.id)!;
-        expect(p.left.text).toBe(r[r.left].text);
-        expect(p.right.text).toBe(r[r.left === "a" ? "b" : "a"].text);
-        expect(Object.keys(p).sort()).toEqual(["genre", "id", "label", "left", "right", "round", "vote"]);
-        expect(typeof p.left).toBe("object");
+        expect(p.items).toHaveLength(2);
+        expect(p.items[0]!.text).toBe(r[r.left].text);
+        expect(p.items[1]!.text).toBe(r[r.left === "a" ? "b" : "a"].text);
+        expect(Object.keys(p).sort()).toEqual(["genre", "id", "items", "label", "round", "vote"]);
+        expect(Object.keys(p.items[0]!).sort()).toEqual(["complete", "text"]);
       }
       // 왼쪽을 고르면 그 쌍에서 왼쪽에 놓였던 변형이 표를 받는다
       const first = raw[0]!;
@@ -92,15 +95,14 @@ describe("문체 실험", () => {
       const mark = leftText.slice(0, 12);
       const v = l.vote(exp.id, {
         pair: first.id, choice: "left",
-        left: { tags: ["style.judge.cliche", "없는.태그"], marks: [mark, "이 글에 없는 구절"] },
-        right: { tags: ["style.tell/설명"], marks: [] },
+        notes: [{ tags: ["style.judge.cliche", "없는.태그"], marks: [mark, "이 글에 없는 구절"] }, { tags: ["style.tell/설명"], marks: [] }],
       });
       const other = first.left === "a" ? "b" : "a";
       expect(v.winner).toBe(first.left);
       expect(v[first.left]).toEqual({ tags: ["style.judge.cliche"], marks: [mark] });
       expect(v[other]).toEqual({ tags: ["style.tell/설명"], marks: [] });
       // 화면에는 본 쪽 기준으로 돌려준다
-      expect(l.view(exp.id).pairs[0]!.vote).toEqual({ choice: "left", left: v[first.left], right: v[other] });
+      expect(l.view(exp.id).pairs[0]!.vote).toEqual({ choice: "left", notes: [v[first.left], v[other]] });
       // 평가 화면의 응답에는 안 기준으로 센 것이 없다. 집계가 던진 표와 나란히 실리면 그 쌍의 좌우가 드러난다
       const after = l.view(exp.id);
       expect(Object.keys(after).sort()).toEqual(["a", "b", "created", "diff", "fixtures", "id", "model", "pairs", "repeats", "status", "tags", "title", "voted"]);
@@ -202,6 +204,112 @@ describe("문체 실험", () => {
     } finally {
       cleanup();
     }
+  });
+
+  test("원작 묶음: 첫 판에만 원작을 섞어 세 글로 놓고, 원작은 지시문에 들어가지 않는다", async () => {
+    const { lab: l, root, cleanup } = lab();
+    try {
+      // 고르지 않으면 원작 묶음은 들어가지 않는다
+      expect(make(l).fixtures).toEqual(["mystery", "romance", "fantasy"]);
+      const info = l.overview().fixtures.find((x) => x.id === "kim-lover")!;
+      expect(info).toMatchObject({ optIn: true, references: 2, referencesSeen: 0, genre: "로맨스" });
+      expect(info.source).toMatchObject({ author: "김내성", year: 1954 });
+
+      const exp = make(l, { fixtures: ["kim-lover"], repeats: 2 });
+      await generate(l, exp.id);
+      const raw = rawPairs(root, exp.id);
+      expect(raw.map((p) => `${p.scene}#${p.round}:${p.ref ? 3 : 2}`).sort()).toEqual(["kim-lover-1#1:3", "kim-lover-1#2:2", "kim-lover-2#1:3", "kim-lover-2#2:2"]);
+      const fixture = LAB_FIXTURES.find((x) => x.id === "kim-lover")!;
+      const scene = fixture.scenes[0]!;
+      const trio = raw.find((p) => p.scene === scene.id && p.ref)!;
+      expect(trio.ref!.text).toBe(scene.reference!);
+      expect([...trio.order!].sort()).toEqual(["a", "b", "ref"]);
+      // mock의 글은 원작과 겹치지 않는다
+      expect(trio.shared!.a).toBeLessThan(10);
+
+      // 지시문: 앞 글과 문체 예문은 들어가고, 원작의 그 장면은 한 줄도 들어가지 않는다
+      const calls = writeCalls(root, exp.id, scene.id);
+      expect(calls).toHaveLength(4);
+      for (const c of calls) {
+        expect(c).toContain(scene.prior!.split("\n\n")[0]!);
+        expect(c).toContain(fixture.files["voice.md"]!.split("\n\n")[0]!);
+        expect(c).toContain("자주 치마의 학생");
+        expect(c).toContain("목표 1000자");
+        expect(c).toContain("숫자는 한글로 적는다");
+        for (const para of scene.reference!.split("\n\n").filter((p) => p.length > 15)) expect(c).not.toContain(para);
+      }
+
+      // 화면에는 놓인 순서의 글만 간다. 어느 것이 원작인지는 없다
+      const p = l.view(exp.id).pairs.find((x) => x.id === trio.id)!;
+      expect(p.items.map((i) => i.text)).toEqual(trio.order!.map((k) => trio[k]!.text));
+      expect(Object.keys(p).sort()).toEqual(["genre", "id", "items", "label", "round", "vote"]);
+      expect(JSON.stringify(p)).not.toContain("ref");
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("세 글의 표: 가장 나은 글과 가장 못한 글에서 A 대 B, 안 대 원작을 푼다", async () => {
+    const { lab: l, root, cleanup } = lab();
+    try {
+      const exp = make(l, { fixtures: ["kim-lover"], repeats: 1 });
+      await generate(l, exp.id);
+      const [t1, t2] = rawPairs(root, exp.id) as [Pair, Pair];
+      const at = (p: Pair, k: "a" | "b" | "ref") => p.order!.indexOf(k);
+      // 원작이 가장 낫고 A가 가장 못하다: B가 A를 이기고, 두 안 모두 원작에 진다
+      const v1 = l.vote(exp.id, { pair: t1.id, best: at(t1, "ref"), worst: at(t1, "a"), notes: t1.order!.map((k) => ({ tags: k === "ref" ? [] : ["style.judge.translationese"] })) });
+      expect(v1).toMatchObject({ winner: "b", best: "ref", worst: "a" });
+      expect(v1.refSeen).toBeUndefined();
+      expect(v1.ref).toEqual({ tags: [], marks: [] });
+      // 화면에는 놓인 자리로 돌려준다
+      expect(l.view(exp.id).pairs[0]!.vote).toMatchObject({ best: at(t1, "ref"), worst: at(t1, "a") });
+      // A가 가장 낫고 나머지 둘은 비슷하다: A가 B와 원작을 이기고, B와 원작은 비긴다
+      const v2 = l.vote(exp.id, { pair: t2.id, best: at(t2, "a"), worst: null });
+      expect(v2).toMatchObject({ winner: "a", best: "a" });
+      expect(v2.worst).toBeUndefined();
+      const s = l.summary(exp.id);
+      expect(s.overall).toEqual({ a: 1, b: 1, same: 0, neither: 0 });
+      expect(s.ref).toMatchObject({ trios: 2, counted: 2, seen: 0, best: 1, worst: 0, vs: { a: { win: 1, lose: 1, same: 0 }, b: { win: 0, lose: 1, same: 1 } } });
+      expect(s.tags).toMatchObject({ a: { "style.judge.translationese": 1 }, b: { "style.judge.translationese": 1 }, ref: {} });
+      // 원작이 가장 낫고 나머지 둘이 비슷하면 A 대 B는 비긴 것이다
+      expect(l.vote(exp.id, { pair: t2.id, best: at(t2, "ref") }).winner).toBe("same");
+      expect(() => l.vote(exp.id, { pair: t1.id, choice: "left" })).toThrow("가장 나은 글");
+      expect(() => l.vote(exp.id, { pair: t1.id, best: 1, worst: 1 })).toThrow("같습니다");
+      expect(() => l.vote(exp.id, { pair: t1.id, best: 3 })).toThrow(LabError);
+      expect(() => l.vote(exp.id, { pair: t1.id, best: 0, worst: 7 })).toThrow("가장 못한 글");
+
+      // 같은 원작 장면을 다른 실험에서 다시 보면, 그 표는 원작과의 대결에 세지 않는다 (A 대 B에는 센다)
+      const again = make(l, { fixtures: ["kim-lover"], repeats: 1 });
+      await generate(l, again.id);
+      const r1 = rawPairs(root, again.id).find((p) => p.scene === t1.scene)!;
+      expect(l.overview().fixtures.find((x) => x.id === "kim-lover")!.referencesSeen).toBe(2);
+      const v3 = l.vote(again.id, { pair: r1.id, best: at(r1, "a"), worst: at(r1, "ref") });
+      expect(v3.refSeen).toBe(true);
+      const s2 = l.summary(again.id);
+      expect(s2.overall.a).toBe(1);
+      expect(s2.ref).toMatchObject({ trios: 1, counted: 0, seen: 1, vs: { a: { win: 0, lose: 0, same: 0 } } });
+      // 처음 본 실험에서 다시 던진 표는 처음 본 것으로 남는다
+      expect(l.vote(exp.id, { pair: t1.id, best: at(t1, "b") }).refSeen).toBeUndefined();
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("원작 발췌의 겉모양 다듬기", () => {
+    const raw = "== 제목(題目) ==\n\n철학교수 임학준(林學準)선생의 「연애강좌」(戀愛講座)가\n열렸읍니다.\n\n『알았읍니까? ─ 戀愛[연애]란 눈앞(眼前[안전])의 일이오.』\n\n“그림자가…….”";
+    expect(normalizeSource(raw)).toBe("철학교수 임학준선생의 '연애강좌'가 열렸습니다.\n\n\"알았습니까? ─ 연애란 눈앞의 일이오.\"\n\n\"그림자가…….\"");
+    // 저장소의 발췌에는 다듬은 뒤 한자, 옛 따옴표, 옛 맞춤법, 줄바꿈이 남지 않는다
+    for (const fx of LAB_FIXTURES.filter((x) => x.optIn)) {
+      for (const text of [fx.files["voice.md"]!, ...fx.scenes.flatMap((sc) => [sc.prior!, sc.reference!])]) {
+        expect(text.length).toBeGreaterThan(200);
+        expect(text).not.toMatch(/[\u4e00-\u9fff『』「」“”]|읍니다|^==/m);
+        expect(text.split("\n\n").every((p) => !p.includes("\n"))).toBe(true);
+      }
+      // 원작 장면의 길이는 계약의 목표 길이와 비슷하다 (길이로 원작이 드러나지 않게)
+      for (const sc of fx.scenes) expect(Math.abs(sc.reference!.length - sc.length!.target)).toBeLessThan(100);
+    }
+    expect(longestShared("가나다 라마바사", "아 나다  라마 자")).toBe(5);
+    expect(longestShared("가나다", "라마바")).toBe(0);
   });
 
   test("실험을 만들 때의 검사", () => {

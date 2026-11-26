@@ -23,7 +23,7 @@
 			data = await api.get<LabOverview>('/lab');
 			f.aRules = data.defaults.rules;
 			f.bRules = data.defaults.rules;
-			f.fixtures = data.fixtures.map((x) => x.id);
+			f.fixtures = data.fixtures.filter((x) => !x.optIn).map((x) => x.id);
 			f.repeats = data.defaults.repeats;
 			f.backend = data.defaults.model.backend;
 			f.model = data.defaults.model.model;
@@ -112,12 +112,27 @@
 
 			<fieldset>
 				<legend>고정 장면</legend>
-				{#each data.fixtures as x (x.id)}
+				{#each data.fixtures.filter((x) => !x.optIn) as x (x.id)}
 					<label class="inline">
 						<input type="checkbox" checked={f.fixtures.includes(x.id)} onchange={() => toggle(x.id)} />
 						{x.genre} · {x.title} (장면 {x.scenes.length}개)
 					</label>
 				{/each}
+				{#if data.fixtures.some((x) => x.optIn)}
+					<p class="muted small sub">
+						원작 묶음: 저작권 보호기간이 끝난 실제 작품의 장면입니다. 고르면 장면마다 첫 판에 원작의 그 장면을 섞어 세 글로 보여 줍니다. 원작은 모델에게 보여 주지 않습니다.
+					</p>
+					{#each data.fixtures.filter((x) => x.optIn) as x (x.id)}
+						<label class="inline">
+							<input type="checkbox" checked={f.fixtures.includes(x.id)} onchange={() => toggle(x.id)} />
+							{x.genre} · {x.title}{x.source ? ' (' + x.source.year + ')' : ''} (장면 {x.scenes.length}개)
+							{#if x.referencesSeen}<span class="muted">· 이미 본 원작 {x.referencesSeen}개</span>{/if}
+						</label>
+					{/each}
+					{#if data.fixtures.some((x) => x.optIn && x.referencesSeen && f.fixtures.includes(x.id))}
+						<p class="muted small sub">이미 표를 던져 본 원작 장면은 다시 보면 알아볼 수 있어서, 원작과의 대결 집계에서는 빠집니다. 두 안끼리의 비교에는 그대로 셉니다.</p>
+					{/if}
+				{/if}
 			</fieldset>
 
 			<div class="row">
@@ -215,6 +230,9 @@
 	}
 	.small {
 		font-size: 12px;
+	}
+	.sub {
+		margin: 8px 0 2px;
 	}
 	@media (max-width: 720px) {
 		.two {
