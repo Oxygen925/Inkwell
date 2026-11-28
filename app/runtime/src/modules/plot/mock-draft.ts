@@ -35,12 +35,18 @@ export function mockDraftReply(task: string): string | undefined {
     case "draft_world":
       return JSON.stringify({ places: c.places, rules: c.rules, picks: [] });
     case "draft_characters": {
-      const chars = c.characters.map((x) => (x.id === PICKED.trait.owner ? { ...x, traits: x.traits.filter((t) => t.attr !== PICKED.trait.attr) } : x));
+      // 성격은 주요 인물마다 후보로만 낸다 (사용자 결정 2026-11-28). 첫 번째가 견본의 원래 값이다
+      const personality = (x: DraftContent["characters"][number]) => x.traits.find((t) => t.attr === "성격")?.value;
+      const chars = c.characters.map((x) => ({ ...x, traits: x.traits.filter((t) => !(x.id === PICKED.trait.owner && t.attr === PICKED.trait.attr) && !(x.major && t.attr === "성격")) }));
       const orig = c.characters.find((x) => x.id === PICKED.trait.owner)!.traits.find((t) => t.attr === PICKED.trait.attr)!.value;
+      const alts = ["일이 생기면 먼저 뛰어들고 나중에 수습한다. 아끼는 사람의 일도 묻지 않고 대신 처리해 버린다. 어릴 때 기다리다 놓친 일이 많았다.", "속을 드러내지 않고 한 발 물러서 지켜본다. 상대가 먼저 무너질 때까지 말을 아껴 주도권을 쥔다. 믿었던 사람에게 크게 데인 적이 있다."];
       return JSON.stringify({
         pov: c.pov,
         characters: chars,
         picks: [
+          ...c.characters
+            .filter((x) => x.major && personality(x))
+            .map((x) => ({ label: `${x.name}의 성격`, options: [personality(x)!, ...alts], answer: "", target: { kind: "trait", character: x.name, attr: "성격" } })),
           {
             label: `${n(PICKED.trait.owner)}의 ${PICKED.trait.attr}`,
             options: [orig, "화가 나면 말이 빨라지고 손이 먼저 나간다", "감정이 오를수록 농담이 늘어난다"],

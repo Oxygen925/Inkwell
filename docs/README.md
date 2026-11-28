@@ -48,7 +48,7 @@
 |---|---|---|
 | `plot/plan.md` | 장면 계약과 기획. 변경 기록에 시나리오, 아웃라인 진도, 아웃라인 갱신 | `modules/plot/plan.ts`, `threads.ts`, `outline.ts`, `outline-update.ts` |
 | `plot/draft.md` | 작품 초안 만들기. 흐름, 저장, 생성 지시, 화면, 첫 장면 연결 | `modules/plot/draft*.ts`, `engine.ts`(작업 실행) |
-| `plot/draft-log.md` | 초안 만들기의 실사용 지적과 변경 기록 (15.1~15.13) | 위와 같음 |
+| `plot/draft-log.md` | 초안 만들기의 실사용 지적과 변경 기록 (15.1~15.14) | 위와 같음 |
 
 ### 그 밖
 

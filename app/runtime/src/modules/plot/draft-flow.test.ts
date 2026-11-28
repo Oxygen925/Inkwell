@@ -8,6 +8,7 @@ import { loadBible } from "../../core/bible.ts";
 import { chatMessages, draftMessages, normalizeValue, shufflePicks, type DraftPick, type StageId } from "./draft-flow.ts";
 import { DRAFT_SYSTEM, DRAFT_TASKS, taskText } from "./draft-prompts.ts";
 import { mockScript } from "../../core/mock.ts";
+import { mockDraftReply } from "./mock-draft.ts";
 import { defaultConfig } from "../../core/sample.ts";
 import { Engine } from "../../engine.ts";
 
@@ -589,4 +590,21 @@ test("생성 지시: 관계와 비밀은 secrets를 비우고, 후보의 이름�
   expect(t).toContain("secrets: 빈 배열로 낸다");
   expect(t).toContain("비워 두어 그 인물에게 비밀을 두지 않을 수 있다");
   expect(t).toContain("어느 것을 골라도 맞는 짧은 이름");
+});
+
+test("생성 지시: 인물의 성격은 주요 인물마다 후보로만 내고, 다루는 방식과 까닭을 함께 묶는다 (2026-11-28)", () => {
+  const t = taskText("draft_characters");
+  expect(t).toContain("성격은 traits에 쓰지 않는다");
+  expect(t).toContain("주요 인물마다 성격 후보를 3개씩");
+  expect(t).toContain("같은 기질의 후보가 여러 인물에게 되풀이되지 않게");
+  expect(t).not.toContain("- 다루는 방식:");
+  expect(t).not.toContain("- 까닭:");
+});
+
+test("mock 인물: 주요 인물의 성격은 traits에 없고 인물마다 후보 하나로 온다", () => {
+  const v = JSON.parse(mockDraftReply("draft_characters")!) as { characters: { name: string; major?: boolean; traits: { attr: string }[] }[]; picks: { target: { kind: string; character?: string; attr?: string } }[] };
+  const majors = v.characters.filter((c) => c.major);
+  for (const c of majors) expect(c.traits.some((x) => x.attr === "성격")).toBe(false);
+  const picked = v.picks.filter((p) => p.target.kind === "trait" && p.target.attr === "성격").map((p) => p.target.character);
+  expect(picked.sort()).toEqual(majors.map((c) => c.name).sort());
 });
