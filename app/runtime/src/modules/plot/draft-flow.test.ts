@@ -608,3 +608,13 @@ test("mock 인물: 주요 인물의 성격은 traits에 없고 인물마다 후�
   const picked = v.picks.filter((p) => p.target.kind === "trait" && p.target.attr === "성격").map((p) => p.target.character);
   expect(picked.sort()).toEqual(majors.map((c) => c.name).sort());
 });
+
+test("생성 지시: 장소 id, 사건의 당사자, 관계와 호칭의 범위 (2026-11-28)", () => {
+  expect(taskText("draft_world")).toContain('"id": "ent_영문", "name": "장소 이름"');
+  const c = taskText("draft_characters");
+  expect(c).toContain("사건의 당사자");
+  expect(c).toContain("돕는 사람만으로 인물표를 채우지 않는다");
+  const r = taskText("draft_relations");
+  expect(r).toContain("그저 아는 사이인 쌍은 쓰지 않는다");
+  expect(r).toContain("실제로 말을 주고받는 쌍");
+});
