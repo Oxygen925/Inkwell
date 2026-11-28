@@ -62,8 +62,20 @@ export interface DraftPick {
   target: PickTarget;
 }
 
-/** 후보는 답해야 승인한다 */
-const pickDone = (p: DraftPick) => !!p.answer.trim();
+/** 후보는 답해야 승인한다. 숨기는 사실 후보는 비워 둘 수 있다: 비우면 그 인물에게 비밀을 두지 않는다 (사용자 결정 2026-11-28) */
+const pickDone = (p: DraftPick) => !!p.answer.trim() || p.target.kind === "secret";
+
+/**
+ * 모델이 낸 생성 결과를 다듬는다. 후보의 답은 작가가 고르므로 비운다(모델이 미리 골라 두는 일이 있다).
+ * 관계와 비밀은 숨기는 사실을 후보로만 낸다: 모델이 secrets에 바로 넣은 것은 버린다 (사용자 결정 2026-11-28.
+ * 후보와 같은 사실이 두 번 들어가거나, 고르지 않은 후보가 비밀로 남았다)
+ */
+export function cleanGenerated(stage: StageId, raw: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...raw };
+  if (Array.isArray(raw.picks)) out.picks = raw.picks.map((p) => (p && typeof p === "object" ? { ...(p as Raw), answer: "" } : p));
+  if (stage === "relations") out.secrets = [];
+  return out;
+}
 
 // ── 단계 값
 
@@ -692,6 +704,8 @@ export function assembleDraft(v: StageValues): { content: DraftContent; problems
       const t = p.target;
       const answer = p.answer.trim();
       if (!answer) {
+        // 비워 둔 숨기는 사실 후보: 그 인물에게 비밀을 두지 않는다
+        if (t.kind === "secret") continue;
         problems.push(`${STAGE_LABEL[s]}: 후보 '${p.label}'을(를) 고르지 않았습니다`);
         continue;
       }

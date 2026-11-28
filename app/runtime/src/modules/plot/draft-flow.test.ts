@@ -546,3 +546,47 @@ test("옛 초안: 승인해 둔 값이 옛 꼴이어도 승인 상태가 풀리�
   expect(st.value).toBeUndefined();
   expect(() => engine.draftApprove(id, "style")).toThrow(/승인할 내용이 없습니다/);
 });
+
+test("관계와 비밀: 숨기는 사실은 후보로만 받고, 비워 두면 비밀을 두지 않는다. 모델이 미리 고른 답은 비운다 (2026-11-28)", async () => {
+  const id = "d-secret";
+  engine.draftStart(id, PREMISE);
+  for (const s of ["questions", "world", "characters"] as StageId[]) await throughStage(id, s);
+  // 모델이 secrets에 바로 넣고 후보의 답까지 골라 온 경우
+  mockScript.draft_relations = () =>
+    JSON.stringify({
+      relations: [],
+      secrets: [{ owner: "서윤하", attr: "몰래 넣은 비밀", text: "모델이 바로 넣은 사실", knownTo: ["서윤하"] }],
+      address: [],
+      picks: [
+        { label: "서윤하가 숨기는 것", options: ["가 사실", "나 사실", "다 사실"], answer: "가 사실", target: { kind: "secret", owner: "서윤하", attr: "숨기는 일", knownTo: ["서윤하"] } },
+        { label: "강도현이 숨기는 것", options: ["라 사실", "마 사실", "바 사실"], answer: "", target: { kind: "secret", owner: "강도현", attr: "숨기는 일", knownTo: ["강도현"] } },
+      ],
+    });
+  try {
+    await gen(id, "relations");
+  } finally {
+    delete mockScript.draft_relations;
+  }
+  const v = structuredClone(stageOf(id, "relations").value) as { secrets: unknown[]; picks: DraftPick[] };
+  expect(v.secrets).toEqual([]);
+  expect(v.picks.map((p) => p.answer)).toEqual(["", ""]);
+  // 하나만 고르고 하나는 비운 채 승인할 수 있다
+  v.picks[1]!.answer = "마 사실";
+  engine.draftEdit(id, "relations", v);
+  engine.draftApprove(id, "relations");
+  expect(stageOf(id, "relations").status).toBe("approved");
+  for (const s of ["plot", "style"] as StageId[]) await throughStage(id, s);
+  const r = engine.draftFinalize(id);
+  expect(r).toMatchObject({ ok: true });
+  const bible = loadBible(join(root, id, "bible"), STATUS);
+  const secrets = bible.facts.filter((f) => f.attr === "숨기는 일").map((f) => [f.subject, f.value]);
+  expect(secrets).toEqual([["ent_dohyun", "마 사실"]]);
+  expect(bible.facts.some((f) => f.value === "모델이 바로 넣은 사실")).toBe(false);
+});
+
+test("생성 지시: 관계와 비밀은 secrets를 비우고, 후보의 이름은 어느 후보에나 맞게 짓는다 (2026-11-28)", () => {
+  const t = taskText("draft_relations");
+  expect(t).toContain("secrets: 빈 배열로 낸다");
+  expect(t).toContain("비워 두어 그 인물에게 비밀을 두지 않을 수 있다");
+  expect(t).toContain("어느 것을 골라도 맞는 짧은 이름");
+});

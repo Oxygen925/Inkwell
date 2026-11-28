@@ -11,7 +11,7 @@ let cache: DraftContent | undefined;
 const fixture = (): DraftContent => (cache ??= JSON.parse(readFileSync(FIXTURE, "utf8")) as DraftContent);
 
 /** 후보로 빼는 값: 인물의 특성 하나, 비밀 하나, 줄거리의 반전 */
-const PICKED = { trait: { owner: "ent_yunha", attr: "감정 표현" }, secret: { owner: "ent_okseon", attr: "은폐" }, beat: "반전" };
+const PICKED = { trait: { owner: "ent_yunha", attr: "감정 표현" }, beat: "반전" };
 
 function names(c: DraftContent) {
   const m = new Map(c.characters.map((x) => [x.id, x.name]));
@@ -51,19 +51,18 @@ export function mockDraftReply(task: string): string | undefined {
       });
     }
     case "draft_relations": {
-      const sec = c.secrets.find((s) => s.owner === PICKED.secret.owner && s.attr === PICKED.secret.attr)!;
+      // 숨기는 사실은 후보로만 낸다 (사용자 결정 2026-11-28). 견본의 비밀마다 후보 묶음 하나, 첫 번째가 원래 값이다
+      const others = ["섬을 떠나려던 사람들의 배를 몰래 막았다", "18년 전 실종자 가운데 한 명과 연락하고 있다"];
       return JSON.stringify({
         relations: c.relations.map((r) => ({ ...r, a: n(r.a), b: n(r.b) })),
-        secrets: c.secrets.filter((s) => s !== sec).map((s) => ({ ...s, owner: n(s.owner), knownTo: s.knownTo.map(n) })),
+        secrets: [],
         address: c.address.map((a) => ({ ...a, from: n(a.from), to: n(a.to) })),
-        picks: [
-          {
-            label: `${n(sec.owner)}가 숨기는 것`,
-            options: [sec.text, "섬을 떠나려던 사람들의 배를 몰래 막았다", "18년 전 실종자 가운데 한 명과 연락하고 있다"],
-            answer: "",
-            target: { kind: "secret", owner: n(sec.owner), attr: sec.attr, knownTo: sec.knownTo.map(n) },
-          },
-        ],
+        picks: c.secrets.map((s) => ({
+          label: `${n(s.owner)}가 숨기는 것 (${s.attr})`,
+          options: [s.text, ...others],
+          answer: "",
+          target: { kind: "secret", owner: n(s.owner), attr: s.attr, knownTo: s.knownTo.map(n) },
+        })),
       });
     }
     case "draft_plot_beats": {

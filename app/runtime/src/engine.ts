@@ -9,7 +9,7 @@ import { loadBible } from "./core/bible.ts";
 import { draftToBible, validateDraft, writeDraftFiles } from "./modules/plot/draft.ts";
 import { outlineUpdates } from "./modules/plot/outline-update.ts";
 import {
-  assembleDraft, CHAT_TASK, chatMessages, isStage, REDO_TASK, redoMessages, STAGE_LABEL, DraftError, draftMessages, DraftStore, draftTask, normalizeValue, shufflePicks, STAGE_PARTS, type StageId,
+  assembleDraft, CHAT_TASK, chatMessages, cleanGenerated, isStage, REDO_TASK, redoMessages, STAGE_LABEL, DraftError, draftMessages, DraftStore, draftTask, normalizeValue, shufflePicks, STAGE_PARTS, type StageId,
 } from "./modules/plot/draft-flow.ts";
 import { describeOp } from "./modules/memory/extract.ts";
 import { Caller, StopError } from "./core/llm.ts";
@@ -535,7 +535,9 @@ export class Engine {
         if (!raw) throw new Error("응답에서 JSON을 읽지 못했습니다");
         // 새 후보 묶음도 순서를 섞는다
         const items = (Array.isArray(raw.items) ? raw.items : []).map((it: { key?: unknown; value?: unknown }) =>
-          !mock && typeof it?.key === "string" && it.key.startsWith("picks:") ? { ...it, value: (shufflePicks({ picks: [it.value] }).picks as unknown[])[0] } : it,
+          typeof it?.key === "string" && it.key.startsWith("picks:")
+            ? { ...it, value: (cleanGenerated(stage, mock ? { picks: [it.value] } : shufflePicks({ picks: [it.value] })).picks as unknown[])[0] }
+            : it,
         );
         const r = store.putRedo(stage, part, keys, items, stamp);
         emit({ type: "setup.changed", stage, why: "generated", job, ...(r.missing.length ? { note: `응답에 없어 그대로 둔 항목: ${r.missing.join(", ")}` } : {}) });
@@ -546,7 +548,7 @@ export class Engine {
         const raw = parseJsonObject<Record<string, unknown>>(res.text);
         if (!raw) throw new Error("응답에서 JSON을 읽지 못했습니다");
         // 후보 순서를 섞는다. mock은 첫 후보가 원래 값이어야 해서 섞지 않는다
-        store.putGenerated(stage, part, mock ? raw : shufflePicks(raw), stamp);
+        store.putGenerated(stage, part, cleanGenerated(stage, mock ? raw : shufflePicks(raw)), stamp);
         emit({ type: "setup.changed", stage, why: "generated", job });
       }
     });
