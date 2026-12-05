@@ -28,15 +28,16 @@ export function reinforceBlock(ctx: Ctx, cast: Id[]): { text: string; entities: 
   for (const [id, list] of byEntity) {
     const e = ctx.view.entities.get(id);
     if (!e) continue;
-    const note = ctx.bible.notes.find((x) => x.entity === id && !x.audience);
     const ex = (ctx.bible.examples[id] ?? []).slice(0, 4);
     const factIds = new Set(list.flatMap((x) => x.facts ?? []));
-    const facts = ctx.view.facts.filter((f) => factIds.has(f.id) || (f.subject === id && (f.category === "trait") && f.origin !== "extracted")).slice(0, 4);
+    // cast-profiles에 이미 실린 일반 특성 중복을 피하고, 말투·지목된 사실·예시 대사에 집중한다
+    const facts = ctx.view.facts
+      .filter((f) => factIds.has(f.id) || (f.subject === id && f.attr.trim() === "말투" && f.origin !== "extracted"))
+      .slice(0, 4);
     const drift = list[list.length - 1]!.finding;
     parts.push(
       [
         `- ${e.name}: 앞 장면에서 설정과 다르게 말했다${drift.quote ? ` ("${drift.quote.slice(0, 60)}")` : ""}`,
-        note ? `  ${note.text}` : "",
         ...facts.map((f) => `  - ${f.attr}: ${f.value}`),
         ex.length ? `  예시 대사: ${ex.join(" / ")}` : "",
       ].filter(Boolean).join("\n"),

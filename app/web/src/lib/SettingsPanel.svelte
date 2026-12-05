@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { RoleModel, WorkConfig } from './api';
+	import { api, type RoleModel, type VoicePresetInfo, type WorkConfig } from './api';
 
 	let { config, busy, onsave }: { config: WorkConfig; busy: boolean; onsave: (c: WorkConfig) => Promise<void> } = $props();
 
@@ -7,13 +7,17 @@
 	// svelte-ignore state_referenced_locally
 	let c = $state<WorkConfig>(structuredClone($state.snapshot(config)) as WorkConfig);
 	let msg = $state('');
+	let presets = $state<VoicePresetInfo[]>([]);
+	api.get<VoicePresetInfo[]>('/style/presets')
+		.then((list) => (presets = list))
+		.catch(() => {});
 	const roles = ['plan', 'write', 'review', 'extract', 'summarize'] as const;
 	const roleLabel = { plan: '기획', write: '집필', review: '검수', extract: '추출', summarize: '요약' };
 	const efforts = ['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'];
-	// 초안 역할 (8부 6절). 없으면 생성은 집필, 점검은 검수 모델 (사용자 결정 2026-11-16)
-	const draftRoles = ['draft'] as const;
-	const draftLabel = { draft: '생성' };
-	const fallback = { draft: 'write' } as const;
+	// 선택 역할 (따로 정하지 않으면 집필 역할의 모델을 쓴다)
+	const extraRoles = ['draft', 'polish'] as const;
+	const extraLabel = { draft: '초안 생성', polish: '문체 윤문' };
+	const fallback = { draft: 'write', polish: 'write' } as const;
 
 	function setAll(field: keyof RoleModel, v: string) {
 		for (const r of roles) (c.models[r] as unknown as Record<string, string | undefined>)[field] = v || undefined;
@@ -24,7 +28,8 @@
 			const out = $state.snapshot(c) as WorkConfig;
 			// effort를 비우면 보내지 않는다
 			for (const r of roles) if (!out.models[r].effort) delete out.models[r].effort;
-			for (const r of draftRoles) if (out.models[r] && !out.models[r].effort) delete out.models[r].effort;
+			for (const r of extraRoles) if (out.models[r] && !out.models[r].effort) delete out.models[r].effort;
+			if (!out.style.voicePreset) delete out.style.voicePreset;
 			await onsave(out);
 			msg = '저장했습니다';
 		} catch (e) {
@@ -66,14 +71,14 @@
 </section>
 
 <section>
-	<h3>초안 만들기의 모델</h3>
-	<p class="muted small">따로 정하지 않으면 생성은 집필, 점검은 검수 역할의 모델을 씁니다.</p>
+	<h3>선택 역할 모델 (초안 · 윤문)</h3>
+	<p class="muted small">따로 정하지 않으면 집필 역할의 모델을 씁니다.</p>
 	<table>
 		<tbody>
-			{#each draftRoles as r (r)}
+			{#each extraRoles as r (r)}
 				{@const m = c.models[r]}
 				<tr>
-					<td>{draftLabel[r]}</td>
+					<td>{extraLabel[r]}</td>
 					<td>
 						<label class="inline"
 							><input
@@ -137,7 +142,28 @@
 		<label>연속 hard 정지 <input type="number" min="1" bind:value={c.limits.hardStreak} /></label>
 		<label>검토 대기열 상한 <input type="number" min="1" bind:value={c.queueMax} /></label>
 	</div>
-	<label><input type="checkbox" bind:checked={c.style.enabled} /> 문체 교정 지침 사용</label>
+</section>
+
+<section>
+	<h3>문체 교정</h3>
+	<label><input type="checkbox" bind:checked={c.style.enabled} /> 문체 교정 지침 사용 (반복되는 문체 지적을 다음 장면에 반영)</label>
+	<label title="검수·수리 뒤 수용 직전에 사건·사실·화자 표식은 유지한 채 AI투와 리듬만 다듬습니다. 안전 검사를 통과할 때만 적용합니다">
+		<input type="checkbox" checked={!!c.style.polish} onchange={(e) => (c.style.polish = e.currentTarget.checked)} /> 수용 전 문체 윤문 패스 사용 (장면당 호출 +1)
+	</label>
+	<label>
+		내장 문체 표본
+		<select value={c.style.voicePreset ?? ''} onchange={(e) => (c.style.voicePreset = (e.target as HTMLSelectElement).value || undefined)}>
+			<option value="">(사용 안 함)</option>
+			{#each presets as p (p.id)}
+				<option value={p.id}>{p.label}</option>
+			{/each}
+		</select>
+	</label>
+	{#if c.style.voicePreset}
+		{@const chosen = presets.find((p) => p.id === c.style.voicePreset)}
+		{#if chosen}<p class="muted small">{chosen.description}</p>{/if}
+	{/if}
+	<p class="muted small">작품의 <code>bible/voice.md</code>에 직접 쓴 문체 예문이 있으면 작가 예문이 항상 우선합니다.</p>
 </section>
 
 <section>

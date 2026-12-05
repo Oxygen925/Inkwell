@@ -8,6 +8,7 @@ import { join, resolve, sep } from "node:path";
 import { isStage } from "./modules/plot/draft-flow.ts";
 import { defaultConfig } from "./core/sample.ts";
 import { Lab, LabError } from "./core/style/lab.ts";
+import { VOICE_PRESETS } from "./core/style/voices.ts";
 import { Engine, HttpError } from "./engine.ts";
 
 const port = Number(process.env.HARNESS_PORT ?? 8787);
@@ -71,6 +72,9 @@ async function api(req: Request, url: URL): Promise<Response> {
   if (mutating && req.headers.get("x-harness") !== "1") throw new HttpError(403, "x-harness 헤더가 필요합니다");
 
   if (parts[0] === "health") return json({ ok: true });
+  if (parts[0] === "style" && parts[1] === "presets" && m === "GET") {
+    return json(VOICE_PRESETS.map((v) => ({ id: v.id, label: v.label, description: v.description })));
+  }
   if (parts[0] === "lab") return labApi(req, parts.slice(1));
   if (parts[0] !== "works") throw new HttpError(404, "없는 경로입니다");
   if (parts.length === 1) {
@@ -156,7 +160,11 @@ async function draftApi(req: Request, id: string, rest: string[]): Promise<Respo
     if (m === "POST") return json(engine.draftStart(id, await body(req)));
     throw new HttpError(405, "GET이나 POST만 받습니다");
   }
-  if (rest[0] === "finalize" && rest.length === 1 && m === "POST") return json(engine.draftFinalize(id));
+  if (rest[0] === "auto" && rest.length === 1 && m === "POST") return json(engine.draftAuto(id, await body(req)));
+  if (rest[0] === "finalize" && rest.length === 1 && m === "POST") {
+    const b = await body<{ autoApprove?: boolean }>(req).catch(() => ({}));
+    return json(engine.draftFinalize(id, b));
+  }
   // 초안 작업 하나 멈추기 (모두 멈추기는 /stop)
   if (rest[0] === "jobs" && rest[1] && rest[2] === "stop" && m === "POST") return json(engine.stop(id, rest[1]));
   if (rest[0] !== "stages" || !rest[1]) throw new HttpError(404, "없는 경로입니다");

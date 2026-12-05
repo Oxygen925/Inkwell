@@ -222,16 +222,16 @@ test("확정 검사에 걸리면 작품에 쓰지 않고 문제를 돌려준다"
 });
 
 test("생성 지시: 과업마다 지시가 있고, 견본 작품의 고유한 낱말을 넣지 않는다", () => {
-  const tasks = ["draft_questions", "draft_world", "draft_characters", "draft_relations", "draft_plot_beats", "draft_plot_chapters", "draft_style_examples", "draft_chat", "draft_redo"];
+  const tasks = ["draft_concept", "draft_select", "draft_questions", "draft_world", "draft_characters", "draft_relations", "draft_plot_beats", "draft_plot_chapters", "draft_style_examples", "draft_chat", "draft_redo"];
   expect([...DRAFT_TASKS].sort()).toEqual([...tasks].sort());
   const all = [DRAFT_SYSTEM, ...tasks.map((t) => taskText(t))].join("\n");
   for (const w of ["해무", "교정", "교열", "볼펜", "열쇠", "순경", "파출소", "이장", "소금", "갯벌", "돋보기", "윤하", "도현", "옥선", "정호", "안개", "등대", "선착장", "수첩", "실종"]) expect(all).not.toContain(w);
   // 11.5절 (사용자 결정): 버릇은 하나, 대사는 옮기기 어렵게
   expect(taskText("draft_characters")).toContain("인물마다 하나만");
   expect(taskText("draft_style_examples")).toContain("그대로 옮기기 어렵게");
-  // 예시 장면: 상황이 먼저이고, 대사가 들어가고, 서술하는 사람은 시점 인물이다 (사용자 지적 2026-11-26)
+  // 예시 대사: 행동 예시 장면은 빼고 대사 차별화에 집중한다 (2026-11-30 사용자 결정)
   const ex = taskText("draft_style_examples");
-  for (const p of ["상황이 먼저다", "큰따옴표 대사로 한 번은 넣는다", "서술하는 사람은 어느 인물의 예시에서나", "간추리지 않는다"]) expect(ex).toContain(p);
+  for (const p of ["행동 예시 장면은 쓰지 않는다", "구어와 생활어로 쓴다", "어휘의 출처, 문장 길이"]) expect(ex).toContain(p);
   // 2026-11-16의 결정은 그대로 둔다
   expect(ex).toContain("짧은 문장을 연달아 놓지 않는다. 대명사 대신 관계가 드러나는 호칭을 쓴다.");
 });
@@ -617,4 +617,38 @@ test("생성 지시: 장소 id, 사건의 당사자, 관계와 호칭의 범위 
   const r = taskText("draft_relations");
   expect(r).toContain("그저 아는 사이인 쌍은 쓰지 않는다");
   expect(r).toContain("실제로 말을 주고받는 쌍");
+});
+
+test("완전 자동 초안(draftAuto): 한 줄 전제만으로 끝까지 자동 생성·문체 프리셋 적용·원클릭 확정까지 돈다", async () => {
+  const id = "d-auto";
+  engine.draftStart(id, { premise: "실종된 아버지를 찾아 고향 섬에 돌아온 딸이 마을의 침묵과 부딪친다" });
+  const { started } = engine.draftAuto(id, { backend: "mock" });
+  expect(started).toBe(true);
+  await engine.wait(id);
+
+  const view = engine.draftView(id);
+  expect(view.stages.map((s) => s.status)).toEqual(Array(7).fill("approved"));
+  expect(view.voicePreset).toBe("dry");
+  expect(view.metrics?.valid).toBe(true);
+  // 컨셉에서 빈 장르·시점·제목을 보완했다
+  const prem = stageOf(id, "premise").value as { title: string; genre: string; pov: string };
+  expect(prem.genre).toBeTruthy();
+  expect(prem.pov).toBeTruthy();
+
+  // 사후에 한 단계를 고쳐도 autoApprove: true로 원클릭 확정된다
+  const w = structuredClone(stageOf(id, "world").value) as { rules: { title?: string; text: string }[] };
+  w.rules[0]!.text += " (수정)";
+  engine.draftEdit(id, "world", w);
+  expect(stageOf(id, "world").status).toBe("generated");
+  const fin = engine.draftFinalize(id, { autoApprove: true });
+  expect(fin).toMatchObject({ ok: true });
+  expect(loadBible(join(root, id, "bible"), STATUS).warnings).toEqual([]);
+});
+
+test("예시 지시: 행동 예시 장면(scenes)을 빼고 예시 대사(lines)에 집중한다", () => {
+  const t = taskText("draft_style_examples");
+  expect(t).toContain("행동 예시 장면은 쓰지 않는다");
+  expect(t).not.toContain('"scenes":');
+  expect(taskText("draft_concept")).toContain("voicePreset");
+  expect(taskText("draft_select")).toContain("choices");
 });

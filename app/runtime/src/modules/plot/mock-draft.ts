@@ -22,6 +22,43 @@ export function mockDraftReply(task: string): string | undefined {
   const c = fixture();
   const n = names(c);
   switch (task) {
+    case "draft_concept":
+      return JSON.stringify({
+        concepts: [
+          {
+            title: c.title || "안개가 삼킨 섬",
+            genre: c.genre || "미스터리·심리 스릴러",
+            pov: c.pov || "주인공 1인칭",
+            voicePreset: "dry",
+            hook: "실종된 아버지의 흔적을 쫓을수록 친절한 고향 사람들의 침묵이 조여 온다.",
+            conflict: "주인공은 아버지의 행방을 밝히려 하지만, 섬 전체가 18년 전 사건을 덮기 위해 입을 다물고 있다.",
+            tone: "진실을 밝혀내지만 돌아갈 고향을 잃는 서늘한 여운.",
+            slots: ["주인공: 실종된 아버지를 찾으러 돌아온 딸", "조력자 겸 공범: 섬의 순경", "대립축: 마을을 쥔 이장", "사건 당사자: 실종된 아버지"],
+          },
+          {
+            title: "안개 너머의 기록",
+            genre: "오컬트 미스터리",
+            pov: "3인칭 제한",
+            voicePreset: "dense",
+            hook: "섬에 안개가 낄 때마다 사라진 사람들의 목소리가 무전기에 잡힌다.",
+            conflict: "주인공은 무전기의 목소리를 추적하지만 섬의 금기를 어길수록 기억을 잃는다.",
+            tone: "기괴한 여운.",
+            slots: ["주인공: 무전기를 주운 외지인", "대립축: 등대지기"],
+          },
+          {
+            title: "겨울 선착장",
+            genre: "휴먼 드라마",
+            pov: "주인공 1인칭",
+            voicePreset: "plain",
+            hook: "아버지가 남긴 빈집을 정리하며 잊었던 가족의 사정을 마주한다.",
+            conflict: "집을 팔고 떠나려 하지만 마을 사람들과 얽힌 오래된 빚이 발목을 잡는다.",
+            tone: "담담한 화해.",
+            slots: ["주인공: 집을 정리하러 온 딸", "사건 당사자: 마을 어른들"],
+          },
+        ],
+      });
+    case "draft_select":
+      return JSON.stringify({ choices: [] });
     case "draft_chat":
       return "mock 대답: 말씀하신 방향으로 가려면 이 단계의 한 칸을 바꾸면 됩니다. 합의한 것: 작가의 말대로 간다.";
     case "draft_questions":
@@ -102,6 +139,7 @@ export function mockDraftReply(task: string): string | undefined {
 const STAGE_HEAD: Record<string, string> = {
   "질문": "draft_questions", "배경과 규칙": "draft_world", "인물": "draft_characters", "관계와 비밀": "draft_relations",
   "줄거리 뼈대": "draft_plot_beats", "장별 아웃라인": "draft_plot_chapters", "인물별 예시와 서술 원칙": "draft_style_examples",
+  "인물별 예시 대사와 서술 원칙": "draft_style_examples",
 };
 
 /**
@@ -114,7 +152,13 @@ export function mockRedoReply(content: string): string {
   const text = STAGE_HEAD[head] ? mockDraftReply(STAGE_HEAD[head]!) : undefined;
   const base = text ? (JSON.parse(text) as Record<string, unknown>) : {};
   const mark = (x: unknown): unknown =>
-    typeof x === "string" ? `${x} (다시)` : Array.isArray(x) ? x.map(mark) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === "answer" ? "" : mark(v)])) : x;
+    typeof x === "string"
+      ? `${x} (다시)`
+      : Array.isArray(x)
+        ? x.map(mark)
+        : x && typeof x === "object"
+          ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === "answer" ? "" : k === "character" ? v : mark(v)]))
+          : x;
   const items = keys.map((key) => {
     const [f, i] = key.split(":");
     const v = i === undefined ? base[f!] : (base[f!] as unknown[] | undefined)?.[Number(i)];

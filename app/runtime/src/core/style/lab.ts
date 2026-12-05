@@ -15,9 +15,12 @@ import { stripTags } from "../speech.ts";
 import { Work } from "../store.ts";
 import type { Node, RoleModel, RunRecord, SceneContract } from "../types.ts";
 import { appendJsonl, newId, nowIso, readJsonl, writeJsonAtomic, writeTextAtomic } from "../util.ts";
+import { codeCheck } from "./engine.ts";
 import { LAB_FIXTURES, type LabFixture, type LabScene } from "./lab-fixtures.ts";
 import { longestShared, straightQuotes } from "./lab-source.ts";
+import { polishDraft } from "./polish.ts";
 import { WRITING_RULES } from "./rules-prose.ts";
+import { VOICE_PRESETS, voicePreset } from "./voices.ts";
 
 /** 고정 장면의 길이. 나란히 놓고 읽을 수 있게 평소보다 짧게 둔다 */
 const LAB_LENGTH = { target: 800, max: 1500 };
@@ -48,6 +51,10 @@ export interface Variant {
   name: string;
   /** 기본 집필 원칙을 대신할 글 전체 */
   rules: string;
+  /** 내장 문체 표본 id (비어 있으면 쓰지 않음) */
+  voicePreset?: string;
+  /** 집필 뒤 문체 윤문 패스를 돌릴지 여부 */
+  polish?: boolean;
 }
 
 export interface Experiment {
@@ -219,6 +226,7 @@ export class Lab {
         referencesSeen: f.scenes.filter((s) => s.reference && this.refJudged(s.id)).length,
       })),
       tags: LAB_TAGS,
+      voicePresets: VOICE_PRESETS.map((v) => ({ id: v.id, label: v.label, description: v.description })),
       adopt: { votes: ADOPT_MIN_VOTES, genres: ADOPT_MIN_GENRES },
       experiments,
     };
@@ -230,11 +238,20 @@ export class Lab {
     const variant = (v: Partial<Variant> | undefined, fallback: string): Variant => {
       const rules = (v?.rules ?? "").replace(/\r\n?/g, "\n").trim();
       if (!rules) throw new LabError(400, "변형의 집필 원칙이 비었습니다");
-      return { name: v?.name?.trim() || fallback, rules };
+      const vp = v?.voicePreset?.trim() || undefined;
+      if (vp && !voicePreset(vp)) throw new LabError(400, `없는 문체 표본입니다: ${vp}`);
+      return {
+        name: v?.name?.trim() || fallback,
+        rules,
+        ...(vp ? { voicePreset: vp } : {}),
+        ...(v?.polish ? { polish: true } : {}),
+      };
     };
     const a = variant(input.a, "A");
     const b = variant(input.b, "B");
-    if (a.rules === b.rules) throw new LabError(400, "두 변형의 집필 원칙이 같습니다. 한쪽을 고쳐 주세요");
+    if (a.rules === b.rules && a.voicePreset === b.voicePreset && !!a.polish === !!b.polish) {
+      throw new LabError(400, "두 변형의 집필 원칙과 옵션이 같습니다. 한쪽을 고쳐 주세요");
+    }
     const known = new Set(LAB_FIXTURES.map((f) => f.id));
     // 고르지 않으면 평가용으로 쓴 묶음만 쓴다. 원작 묶음은 따로 골라야 들어간다 (호출 수가 늘지 않게)
     const fixtures = (input.fixtures?.length ? input.fixtures : LAB_FIXTURES.filter((f) => !f.optIn).map((f) => f.id)).filter((f) => known.has(f));
@@ -274,7 +291,11 @@ export class Lab {
   private async sample(work: Work, scene: LabScene, variant: Variant, model: RoleModel, signal: AbortSignal): Promise<Sample> {
     const bible = work.bible();
     const path = work.path();
-    const ctx: Ctx = { work, bible, view: computeState(work, bible, path), path, summaries: [], coef: work.tokensPerChar(), writingRules: variant.rules };
+    const ctx: Ctx = {
+      work, bible, view: computeState(work, bible, path), path, summaries: [], coef: work.tokensPerChar(),
+      writingRules: variant.rules,
+      ...(variant.voicePreset ? { voicePreset: variant.voicePreset } : {}),
+    };
     const contract: SceneContract = { id: `lab_${scene.id}`, chapter: "ch1", index: scene.prior ? 2 : 1, introduces: [], length: scene.length ?? LAB_LENGTH, ...scene.contract };
     const run: RunRecord = {
       id: newRunId(), mode: "novel", status: "running", scenes: [], requested: 1, remaining: 1, maxCalls: 10,
@@ -282,10 +303,17 @@ export class Lab {
     };
     const runDir = work.p("runs", run.id);
     mkdirSync(runDir, { recursive: true });
-    const caller = new Caller(runDir, run, { write: model }, run.maxCalls, () => bible.hash, signal);
-    const draft = await write(ctx, caller, contract, writeMessages(ctx, contract), { count: 1, log: () => {}, signal }, () => {});
+    const caller = new Caller(runDir, run, { write: model, polish: model }, run.maxCalls, () => bible.hash, signal);
+    const runOpts = { count: 1, log: () => {}, signal };
+    const draft = await write(ctx, caller, contract, writeMessages(ctx, contract), runOpts, () => {});
+    let outText = draft.text;
+    if (variant.polish && draft.finish === "complete") {
+      const checked = codeCheck(ctx, contract, draft.text, draft.finish);
+      const polished = await polishDraft(ctx, caller, contract, { work: draft.text, stripped: checked.stripped, findings: checked.findings }, runOpts, () => {});
+      outText = polished.ev.work;
+    }
     // 따옴표 모양은 원작에도 똑같이 맞춘다 (lab-source.ts)
-    return { text: straightQuotes(stripTags(draft.text).text).trim(), complete: draft.finish === "complete" };
+    return { text: straightQuotes(stripTags(outText).text).trim(), complete: draft.finish === "complete" };
   }
 
   /**

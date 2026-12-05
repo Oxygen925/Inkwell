@@ -5,7 +5,7 @@ import { createBackend, LLMError, type LLMBackend } from "../llm/index.ts";
 import type { Usage } from "../llm/types.ts";
 import type { Assembled } from "./assemble/assemble.ts";
 import { MockBackend } from "./mock.ts";
-import type { CallRecord, DraftRole, Role, RoleModel, RunRecord, StopReason } from "./types.ts";
+import type { CallRecord, DraftRole, PolishRole, Role, RoleModel, RunRecord, StopReason } from "./types.ts";
 import { appendJsonl, newId, nowIso } from "./util.ts";
 
 export class StopError extends Error {
@@ -35,7 +35,7 @@ export class Caller {
   constructor(
     private readonly runDir: string,
     private readonly run: RunRecord,
-    private readonly models: Partial<Record<Role | DraftRole, RoleModel>>,
+    private readonly models: Partial<Record<Role | DraftRole | PolishRole, RoleModel>>,
     private readonly maxCalls: number,
     private readonly bibleHash: () => string,
     private readonly signal?: AbortSignal,
@@ -52,7 +52,7 @@ export class Caller {
     return b;
   }
 
-  async call(role: Role | DraftRole, recipe: string, asm: Assembled, onDelta?: (d: string) => void): Promise<LLMResult> {
+  async call(role: Role | DraftRole | PolishRole, recipe: string, asm: Assembled, onDelta?: (d: string) => void): Promise<LLMResult> {
     try {
       return await this.once(role, recipe, asm, onDelta);
     } catch (e) {
@@ -68,7 +68,7 @@ export class Caller {
     }
   }
 
-  private async once(role: Role | DraftRole, recipe: string, asm: Assembled, onDelta?: (d: string) => void): Promise<LLMResult> {
+  private async once(role: Role | DraftRole | PolishRole, recipe: string, asm: Assembled, onDelta?: (d: string) => void): Promise<LLMResult> {
     if (this.signal?.aborted) throw new StopError("user", "사용자가 멈췄습니다");
     if (this.run.spent.calls >= this.maxCalls) throw new StopError("budget", `LLM 호출 상한 ${this.maxCalls}에 닿았습니다`);
     const m = this.models[role];

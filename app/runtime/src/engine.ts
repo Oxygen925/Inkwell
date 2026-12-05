@@ -9,8 +9,9 @@ import { loadBible } from "./core/bible.ts";
 import { draftToBible, validateDraft, writeDraftFiles } from "./modules/plot/draft.ts";
 import { outlineUpdates } from "./modules/plot/outline-update.ts";
 import {
-  assembleDraft, CHAT_TASK, chatMessages, cleanGenerated, isStage, REDO_TASK, redoMessages, STAGE_LABEL, DraftError, draftMessages, DraftStore, draftTask, normalizeValue, shufflePicks, STAGE_PARTS, type StageId,
+  assembleDraft, CHAT_TASK, chatMessages, cleanGenerated, CONCEPT_TASK, conceptMessages, conceptToQuestions, DraftError, draftMessages, DraftStore, draftTask, isStage, normalizeConcepts, normalizeValue, partOfKey, REDO_TASK, redoMessages, SELECT_TASK, selectMessages, shufflePicks, STAGE_LABEL, STAGE_PARTS, STAGES, type DraftPick, type PremiseValue, type StageId,
 } from "./modules/plot/draft-flow.ts";
+import { lintStage, measureDraft, type DraftMetrics } from "./modules/plot/draft-lint.ts";
 import { describeOp } from "./modules/memory/extract.ts";
 import { Caller, StopError } from "./core/llm.ts";
 import { GATE_LABEL, readRun, runScenes } from "./core/kernel/loop.ts";
@@ -44,12 +45,12 @@ interface Active {
 
 type Listener = (e: TraceEvent & { at: string }) => void;
 
-/** 초안 작업 하나 (생성, 골라 다시 뽑기, 대화) */
+/** 초안 작업 하나 (생성, 골라 다시 뽑기, 대화, 전체 자동 생성) */
 interface DraftJob {
   id: string;
   stage: StageId;
   part?: string;
-  kind: "generate" | "redo" | "chat";
+  kind: "generate" | "redo" | "chat" | "auto";
   /** 골라 다시 뽑기의 항목 키 */
   keys?: string[];
   controller: AbortController;
@@ -401,7 +402,25 @@ export class Engine {
     return this.draftView(id);
   }
   draftView(id: string) {
-    return { ...this.draftStore(id).view(), running: this.isRunning(id), jobs: this.draftJobsOf(id) };
+    const work = this.open(id);
+    const store = this.draftStore(id);
+    const view = store.view();
+    let metrics: DraftMetrics | undefined;
+    if (view.stages.every((s) => s.status === "approved")) {
+      try {
+        const { content, problems } = assembleDraft(store.approvedAll());
+        if (!problems.length) metrics = measureDraft(content, { statusAttrs: work.config.statusAttrs, factsPerEntity: work.config.budget.factsPerEntity });
+      } catch {
+        // 확정 전 조립 불가 시 지표 생략
+      }
+    }
+    return {
+      ...view,
+      voicePreset: work.config.style.voicePreset ?? "",
+      metrics,
+      running: this.isRunning(id),
+      jobs: this.draftJobsOf(id),
+    };
   }
   draftEdit(id: string, stage: StageId, value: unknown) {
     this.draftOp(id, stage, "edit", (s) => s.edit(stage, value));
@@ -433,6 +452,7 @@ export class Engine {
   private draftGuard(id: string, stage: string, op: string) {
     if (this.active.has(id)) throw new HttpError(409, "집필 실행 중에는 할 수 없습니다. 먼저 멈추세요");
     const jobs = [...(this.draftJobs.get(id)?.values() ?? [])];
+    if (jobs.some((j) => j.kind === "auto")) throw new HttpError(409, "초안을 자동으로 만드는 중입니다. 끝난 뒤에 하세요");
     const making = jobs.filter((j) => j.kind !== "chat");
     const label = (s: string) => (isStage(s) ? STAGE_LABEL[s] : s);
     if (["edit", "restore", "apply"].includes(op) && making.some((j) => j.stage === stage))
@@ -446,6 +466,11 @@ export class Engine {
   private assertJobFits(id: string, job: { stage: StageId; kind: DraftJob["kind"]; keys?: string[] }) {
     if (this.active.has(id)) throw new HttpError(409, "집필 실행 중에는 할 수 없습니다. 먼저 멈추세요");
     const jobs = [...(this.draftJobs.get(id)?.values() ?? [])];
+    if (job.kind === "auto") {
+      if (jobs.length) throw new HttpError(409, "다른 초안 작업이 끝난 뒤에 전체 자동 생성을 시작하세요");
+      return;
+    }
+    if (jobs.some((j) => j.kind === "auto")) throw new HttpError(409, "초안을 자동으로 만드는 중입니다. 끝난 뒤에 하세요");
     if (jobs.length >= DRAFT_JOB_MAX) throw new HttpError(409, `초안 작업은 동시에 ${DRAFT_JOB_MAX}개까지입니다. 하나가 끝난 뒤에 하세요`);
     const same = jobs.filter((j) => j.stage === job.stage);
     if (job.kind === "chat") {
@@ -529,7 +554,7 @@ export class Engine {
       const mock = models.draft.backend === "mock";
       const delta = (d: string) => emit({ type: "setup.delta", stage, text: d, job });
       if (keys) {
-        const asm = redoMessages(stage, part, inputs, store.file(stage).value, keys, { direction: opts.direction, chat });
+        const asm = redoMessages(stage, part, inputs, store.file(stage).value, keys, { direction: opts.direction, chat, voicePreset: work.config.style.voicePreset });
         const res = await caller.call("draft", REDO_TASK, asm, delta);
         const raw = parseJsonObject<{ items?: unknown }>(res.text);
         if (!raw) throw new Error("응답에서 JSON을 읽지 못했습니다");
@@ -543,7 +568,7 @@ export class Engine {
         emit({ type: "setup.changed", stage, why: "generated", job, ...(r.missing.length ? { note: `응답에 없어 그대로 둔 항목: ${r.missing.join(", ")}` } : {}) });
       } else {
         const task = draftTask(stage, part);
-        const asm = draftMessages(task, inputs, { direction: opts.direction, current: first ? undefined : store.file(stage).value, chat });
+        const asm = draftMessages(task, inputs, { direction: opts.direction, current: first ? undefined : store.file(stage).value, chat, voicePreset: work.config.style.voicePreset });
         const res = await caller.call("draft", task, asm, delta);
         const raw = parseJsonObject<Record<string, unknown>>(res.text);
         if (!raw) throw new Error("응답에서 JSON을 읽지 못했습니다");
@@ -592,10 +617,186 @@ export class Engine {
     return this.draftView(id);
   }
 
+  /**
+   * 완전 자동 초안 생성(Auto-Draft).
+   * 전제 한두 줄만으로 컨셉 3안 발산·선별 → 배경 → 인물(성격 발산·선별) → 관계(비밀 선별) → 줄거리(반전 선별 + 아웃라인) → 예시 대사까지
+   * 끝까지 자동 생성하고, 단계별 Draft Lint에서 걸린 항목만 redoMessages로 최대 1회 국소 수리한다.
+   */
+  draftAuto(id: string, opts: StartOptions = {}) {
+    const work = this.open(id);
+    this.draftOp(id, "premise", "check", (s) => s.assertOpen(), { quiet: true });
+    this.assertJobFits(id, { stage: "premise", kind: "auto" });
+    const store = this.draftStore(id);
+    const models = this.draftModels(work, opts);
+    const maxCalls = opts.maxCalls ?? 18;
+    const run = this.setupRun(maxCalls);
+    const controller = new AbortController();
+    const caller = new Caller(store.dir, run, models, maxCalls, () => "", controller.signal);
+    const emit = (e: TraceEvent) => this.emit(id, e);
+    const mock = models.draft.backend === "mock";
+
+    const job = this.addJob(id, { stage: "premise", kind: "auto" }, controller, async (job) => {
+      const progress = (stage: StageId, note: string) => emit({ type: "setup.changed", stage, why: "auto-step", note, job });
+      const delta = (stage: StageId) => (d: string) => emit({ type: "setup.delta", stage, text: d, job });
+
+      // 내부 선별 헬퍼: 후보 목록에 대해 최적 index를 골라 answer를 채운다
+      const pickBest = async (
+        stage: StageId,
+        picks: DraftPick[],
+        context?: unknown,
+      ): Promise<DraftPick[]> => {
+        if (!picks.length) return picks;
+        const items = picks.map((p) => ({ id: p.id, label: p.label, options: p.options, allowEmpty: p.target.kind === "secret" }));
+        const map = new Map<string, number>();
+        if (!mock && run.spent.calls < maxCalls) {
+          progress(stage, `${STAGE_LABEL[stage]} 최적 후보 선별 중…`);
+          const asm = selectMessages(store.inputs(stage).values, items, { context, direction: opts.direction });
+          const res = await caller.call("draft", SELECT_TASK, asm, delta(stage));
+          const parsed = parseJsonObject<{ choices?: { id?: string; index?: number }[] }>(res.text);
+          for (const ch of parsed?.choices ?? []) {
+            if (typeof ch.id === "string" && typeof ch.index === "number") map.set(ch.id, ch.index);
+          }
+        }
+        return picks.map((p) => {
+          const idx = map.get(p.id);
+          if (p.target.kind === "secret" && idx === -1) return { ...p, answer: "" };
+          const safeIdx = idx !== undefined && idx >= 0 && idx < p.options.length ? idx : 0;
+          return { ...p, answer: p.options[safeIdx] ?? "" };
+        });
+      };
+
+      // 단계별 코드 검사 + 결함 키 최대 1회 국소 수리
+      const lintAndRepair = async (stage: StageId, part: string) => {
+        const { values: inputs, stamp } = store.inputs(stage);
+        const cur = store.file(stage).value;
+        const issues = lintStage(stage, cur, inputs);
+        const repairable = issues.filter(
+          (i) =>
+            i.key &&
+            partOfKey(stage, i.key) === part &&
+            (i.severity === "error" ||
+              ["cast.homogeneity", "cast.procedural", "plot.unused-cast", "style.defect", "style.flat-dialogue", "style.vocative-lead", "style.imperative-flat"].includes(i.code)),
+        );
+        const keys = [...new Set(repairable.map((i) => i.key!))].slice(0, 3);
+        if (!keys.length || run.spent.calls >= maxCalls) return;
+        progress(stage, `${STAGE_LABEL[stage]} 코드 검사 결함 국소 수리 중 (${keys.join(", ")})…`);
+        const reasonDir = repairable.map((i) => `- ${i.message}`).join("\n");
+        const direction = opts.direction ? `${opts.direction}\n\n[자동 검사 지적 — 반드시 고칠 것]\n${reasonDir}` : `[자동 검사 지적 — 반드시 고칠 것]\n${reasonDir}`;
+        const asm = redoMessages(stage, part, inputs, cur, keys, { direction, voicePreset: work.config.style.voicePreset });
+        const res = await caller.call("draft", REDO_TASK, asm, delta(stage));
+        const raw = parseJsonObject<{ items?: unknown }>(res.text);
+        if (!raw?.items) return;
+        try {
+          store.putRedo(stage, part, keys, raw.items, stamp);
+        } catch {
+          // 수리 응답이 누락되면 원본 유지
+        }
+      };
+
+      // 1. 컨셉 확장 (3안 발산 → 자동 선별) + 문체 프리셋 자동 매칭
+      progress("questions", "전제에서 컨셉 3안 발산 중…");
+      const premise = store.state().stages.premise!.approved as PremiseValue;
+      const cRes = await caller.call("draft", CONCEPT_TASK, conceptMessages(premise, { direction: opts.direction }), delta("questions"));
+      const concepts = normalizeConcepts(parseJsonObject(cRes.text));
+      if (!concepts.length) throw new Error("컨셉 확장 응답에서 기획안을 읽지 못했습니다");
+      let chosen = concepts[0]!;
+      if (concepts.length > 1 && !mock && run.spent.calls < maxCalls) {
+        progress("questions", "컨셉 3안 중 최적 기획안 선별 중…");
+        const sAsm = selectMessages(
+          { premise },
+          [{ id: "concept", label: "기획안", options: concepts.map((c) => `[${c.genre}/${c.voicePreset}] ${c.hook} / ${c.conflict} / ${c.tone}`) }],
+          { direction: opts.direction },
+        );
+        const sRes = await caller.call("draft", SELECT_TASK, sAsm, delta("questions"));
+        const idx = parseJsonObject<{ choices?: { index?: number }[] }>(sRes.text)?.choices?.[0]?.index;
+        if (typeof idx === "number" && idx >= 0 && idx < concepts.length) chosen = concepts[idx]!;
+      }
+      // 빈 제목/장르/시점은 선택된 컨셉으로 보완하고, 문체 프리셋을 작품 설정에 반영한다
+      const nextPremise: PremiseValue = {
+        premise: premise.premise,
+        title: premise.title || chosen.title,
+        genre: premise.genre || chosen.genre,
+        pov: premise.pov || chosen.pov,
+      };
+      if (JSON.stringify(nextPremise) !== JSON.stringify(premise)) {
+        store.edit("premise", nextPremise);
+        store.approve("premise");
+      }
+      if (chosen.voicePreset && work.config.style.voicePreset !== chosen.voicePreset) {
+        work.saveConfig({ ...work.config, style: { ...work.config.style, voicePreset: chosen.voicePreset } });
+      }
+      const qStamp = store.inputs("questions").stamp;
+      store.putGenerated("questions", "main", conceptToQuestions(chosen), qStamp);
+      store.approve("questions");
+
+      // 공통 단계 생성 헬퍼
+      const genStage = async (stage: StageId, part: string) => {
+        progress(stage, `${STAGE_LABEL[stage]} 만드는 중…`);
+        const { values: inputs, stamp } = store.inputs(stage);
+        const first = part === STAGE_PARTS[stage][0];
+        const task = draftTask(stage, part);
+        const asm = draftMessages(task, inputs, { direction: opts.direction, current: first ? undefined : store.file(stage).value, voicePreset: work.config.style.voicePreset });
+        const res = await caller.call("draft", task, asm, delta(stage));
+        const raw = parseJsonObject<Record<string, unknown>>(res.text);
+        if (!raw) throw new Error(`${STAGE_LABEL[stage]} 응답에서 JSON을 읽지 못했습니다`);
+        store.putGenerated(stage, part, cleanGenerated(stage, mock ? raw : shufflePicks(raw)), stamp);
+      };
+
+      // 2. 배경과 규칙
+      await genStage("world", "main");
+      await lintAndRepair("world", "main");
+      store.approve("world");
+
+      // 3. 인물 (Lint & 국소 수리 → 성격·결핍 발산 자동 선별)
+      await genStage("characters", "main");
+      await lintAndRepair("characters", "main");
+      const charVal = store.file("characters").value as { picks: DraftPick[] };
+      if (charVal.picks.length) {
+        charVal.picks = await pickBest("characters", charVal.picks, charVal);
+        store.edit("characters", charVal);
+      }
+      store.approve("characters");
+
+      // 4. 관계와 비밀 (비밀 자동 선별 → Lint & 국소 수리)
+      await genStage("relations", "main");
+      const relVal = store.file("relations").value as { picks: DraftPick[] };
+      if (relVal.picks.length) {
+        relVal.picks = await pickBest("relations", relVal.picks, relVal);
+        store.edit("relations", relVal);
+      }
+      await lintAndRepair("relations", "main");
+      store.approve("relations");
+
+      // 5. 줄거리 (뼈대 + 반전·결말 선별 → 장별 아웃라인 → Lint & 국소 수리)
+      await genStage("plot", "beats");
+      const plotVal = store.file("plot").value as { picks: DraftPick[] };
+      if (plotVal.picks.length) {
+        plotVal.picks = await pickBest("plot", plotVal.picks, plotVal);
+        store.edit("plot", plotVal);
+      }
+      await genStage("plot", "chapters");
+      await lintAndRepair("plot", "chapters");
+      store.approve("plot");
+
+      // 6. 말투와 문체 (예시 대사 + 작품 고유 서술 원칙 → Lint & 국소 수리)
+      await genStage("style", "examples");
+      await lintAndRepair("style", "examples");
+      store.approve("style");
+
+      emit({ type: "setup.changed", stage: "style", why: "auto-done", note: `자동 초안 완료 (${run.spent.calls}호출, 문체: ${chosen.voicePreset})`, job });
+    });
+    return { started: true, job };
+  }
+
   /** 확정: bible로 바꾸고 검증한다. 임시 폴더에서 읽어 경고가 0건일 때만 작품에 쓴다 (8부 3절) */
-  draftFinalize(id: string): { ok: true; files: string[] } | { ok: false; problems: string[] } {
+  draftFinalize(id: string, opts: { autoApprove?: boolean } = {}): { ok: true; files: string[] } | { ok: false; problems: string[] } {
     const work = this.open(id);
     return this.draftOp(id, "finalize", "finalize", (s) => {
+      if (opts.autoApprove) {
+        for (const stage of STAGES) {
+          if (s.status(stage) !== "approved") s.approve(stage);
+        }
+      }
       const statusAttrs = work.config.statusAttrs;
       const { content, problems } = assembleDraft(s.approvedAll());
       const invalid = [...problems, ...validateDraft(content, statusAttrs)];

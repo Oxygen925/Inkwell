@@ -356,11 +356,13 @@ export interface RoleModel {
 export type Role = "plan" | "write" | "review" | "extract" | "summarize";
 /** 작품 초안 만들기의 역할 (8부 6절). 설정에 없으면 집필 역할의 모델을 쓴다. 점검 역할은 뺐다 (사용자 결정 2026-11-19) */
 export type DraftRole = "draft";
+/** 수용 전 문체 윤문 역할. 설정에 없으면 집필 역할의 모델을 쓴다 */
+export type PolishRole = "polish";
 
 export interface WorkConfig {
   mode: "novel";
   title: string;
-  models: Record<Role, RoleModel> & Partial<Record<DraftRole, RoleModel>>;
+  models: Record<Role, RoleModel> & Partial<Record<DraftRole | PolishRole, RoleModel>>;
   /** 장면 길이의 목표와 최대. 최소 길이는 없앴다 (옛 work.json에 남은 min은 읽지 않는다) */
   length: { target: number; max: number };
   limits: {
@@ -407,7 +409,17 @@ export interface WorkConfig {
   threads: { idleWarn: number; idleAlert: number };
   reinforce: { scenes: number; maxChars: number };
   retention: { snapshotEvery: number; keepRuns: number };
-  style: { enabled: boolean; window: number; offAfter: number; threshold: number; maxGuides: number };
+  style: {
+    enabled: boolean;
+    window: number;
+    offAfter: number;
+    threshold: number;
+    maxGuides: number;
+    /** 내장 문체 표본 id. bible/voice.md가 비어 있을 때만 쓴다 */
+    voicePreset?: string;
+    /** 수용 직전 문체 윤문 패스 사용 여부 (장면당 호출 +1) */
+    polish?: boolean;
+  };
   /** 규칙별 상태 덮어쓰기 (7부 2.2절) */
   rules: Record<string, "hard" | "soft" | "off">;
 }

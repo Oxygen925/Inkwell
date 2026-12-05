@@ -9,8 +9,12 @@
 		title: '',
 		aName: '지금 기본값',
 		aRules: '',
+		aVoice: '',
+		aPolish: false,
 		bName: '고친 안',
 		bRules: '',
+		bVoice: '',
+		bPolish: false,
 		fixtures: [] as string[],
 		repeats: 2,
 		backend: 'siwc',
@@ -35,8 +39,9 @@
 	load();
 
 	const scenes = $derived(data?.fixtures.filter((x) => f.fixtures.includes(x.id)).reduce((s, x) => s + x.scenes.length, 0) ?? 0);
-	const calls = $derived(scenes * 2 * f.repeats);
-	const same = $derived(f.aRules.trim() === f.bRules.trim());
+	const callsPerPair = $derived((f.aPolish ? 2 : 1) + (f.bPolish ? 2 : 1));
+	const calls = $derived(scenes * callsPerPair * f.repeats);
+	const same = $derived(f.aRules.trim() === f.bRules.trim() && f.aVoice === f.bVoice && f.aPolish === f.bPolish);
 
 	function toggle(id: string) {
 		f.fixtures = f.fixtures.includes(id) ? f.fixtures.filter((x) => x !== id) : [...f.fixtures, id];
@@ -47,8 +52,8 @@
 		try {
 			const r = await api.post<{ id: string }>('/lab', {
 				title: f.title,
-				a: { name: f.aName, rules: f.aRules },
-				b: { name: f.bName, rules: f.bRules },
+				a: { name: f.aName, rules: f.aRules, ...(f.aVoice ? { voicePreset: f.aVoice } : {}), ...(f.aPolish ? { polish: true } : {}) },
+				b: { name: f.bName, rules: f.bRules, ...(f.bVoice ? { voicePreset: f.bVoice } : {}), ...(f.bPolish ? { polish: true } : {}) },
 				fixtures: f.fixtures,
 				repeats: f.repeats,
 				model: { backend: f.backend, model: f.backend === 'mock' ? 'mock' : f.model, ...(f.effort ? { effort: f.effort } : {}) }
@@ -99,15 +104,31 @@
 			<div class="two">
 				<div>
 					<label>A의 이름 <input bind:value={f.aName} /></label>
+					<label>
+						A의 문체 표본
+						<select bind:value={f.aVoice}>
+							<option value="">(없음)</option>
+							{#each data.voicePresets ?? [] as p (p.id)}<option value={p.id}>{p.label}</option>{/each}
+						</select>
+					</label>
+					<label class="inline"><input type="checkbox" bind:checked={f.aPolish} /> A에 윤문 패스 적용 (호출 +1)</label>
 					<label>A의 집필 원칙 <textarea rows="16" bind:value={f.aRules}></textarea></label>
 				</div>
 				<div>
 					<label>B의 이름 <input bind:value={f.bName} /></label>
+					<label>
+						B의 문체 표본
+						<select bind:value={f.bVoice}>
+							<option value="">(없음)</option>
+							{#each data.voicePresets ?? [] as p (p.id)}<option value={p.id}>{p.label}</option>{/each}
+						</select>
+					</label>
+					<label class="inline"><input type="checkbox" bind:checked={f.bPolish} /> B에 윤문 패스 적용 (호출 +1)</label>
 					<label>B의 집필 원칙 <textarea rows="16" bind:value={f.bRules}></textarea></label>
 				</div>
 			</div>
 			<p class="muted small">
-				두 칸 모두 지금의 기본 집필 원칙으로 채워 두었습니다. 한쪽(또는 양쪽)을 고쳐 주세요. 집필 호출에서 이 글만 바뀌고, 나머지 지시와 장면은 같습니다.
+				두 칸 모두 지금의 기본 집필 원칙으로 채워 두었습니다. 집필 원칙, 문체 표본, 윤문 패스 적용 여부 가운데 한쪽 이상을 다르게 두어 비교할 수 있습니다.
 			</p>
 
 			<fieldset>

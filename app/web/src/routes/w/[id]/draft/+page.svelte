@@ -9,6 +9,8 @@
 	const id = $derived(page.params.id ?? '');
 	let view = $state<DraftView>();
 	let missing = $state(false);
+	let overview = $state(false);
+	let autoNote = $state('');
 	let selected = $state<StageId>('premise');
 	let edit = $state<StageValues[StageId]>();
 	let base = $state('');
@@ -50,18 +52,21 @@
 	const cur = $derived(view?.stages.find((s) => s.id === selected));
 	const dirty = $derived(edit !== undefined && JSON.stringify($state.snapshot(edit)) !== base);
 	const jobs = $derived(view?.jobs ?? []);
+	const autoRunning = $derived(jobs.some((j) => j.kind === 'auto'));
 	/** 만들기·다시 뽑기가 도는 단계 (그 단계는 고치기를 막는다) */
-	const making = (stage: string) => jobs.some((j) => j.stage === stage && j.kind !== 'chat');
+	const making = (stage: string) => autoRunning || jobs.some((j) => j.stage === stage && j.kind !== 'chat');
 	const makingAny = $derived(jobs.some((j) => j.kind !== 'chat'));
 	const curMaking = $derived(making(selected));
 	/** 통째로 만드는 중이면 그 단계의 항목 도구도 막는다 */
-	const curWhole = $derived(jobs.some((j) => j.stage === selected && j.kind === 'generate'));
+	const curWhole = $derived(autoRunning || jobs.some((j) => j.stage === selected && j.kind === 'generate'));
 	/** 다시 만드는 중인 항목 */
 	const busyKeys = $derived(jobs.filter((j) => j.stage === selected && j.kind === 'redo').flatMap((j) => j.keys ?? []));
 	const chatBusy = $derived(jobs.some((j) => j.stage === selected && j.kind === 'chat'));
 	const label = (stage: string) => view?.stages.find((s) => s.id === stage)?.label ?? stage;
 	const labelOf = (s?: string) => view?.stages.find((x) => x.id === s)?.label ?? s ?? '';
 	const allApproved = $derived(!!view && view.stages.every((s) => s.status === 'approved'));
+	const allGenerated = $derived(!!view && view.stages.every((s) => s.status !== 'empty'));
+	const stageVal = <K extends StageId>(k: K) => view?.stages.find((s) => s.id === k)?.value as StageValues[K] | undefined;
 	// 인물 단계의 이름 (관계·예시에서 고를 때 쓴다). 지금 고치는 값이 인물 단계면 그것을 쓴다
 	const names = $derived.by(() => {
 		const v = (selected === 'characters' ? edit : view?.stages.find((s) => s.id === 'characters')?.value) as StageValues['characters'] | undefined;
@@ -92,6 +97,7 @@
 
 	function select(s: StageId) {
 		if (dirty && !confirm('고친 내용을 저장하지 않았습니다. 버리고 옮길까요?')) return;
+		overview = false;
 		selected = s;
 		direction = '';
 		keep = [];
@@ -99,10 +105,18 @@
 		resetEdit(view?.stages.find((x) => x.id === s));
 	}
 
+	function openOverview() {
+		if (dirty && !confirm('고친 내용을 저장하지 않았습니다. 버리고 요약으로 옮길까요?')) return;
+		overview = true;
+	}
+
 	$effect(() => {
 		const wid = id;
 		refresh().then(() => {
-			// 처음 열면 승인하지 않은 첫 단계로 간다
+			if (view?.stages.every((s) => s.status !== 'empty')) {
+				overview = true;
+				return;
+			}
 			const first = view?.stages.find((s) => s.status !== 'approved');
 			if (first) {
 				selected = first.id;
@@ -122,12 +136,18 @@
 			} else if (e.type === 'setup.failed') {
 				const f = e as Extract<SetupEvent, { type: 'setup.failed' }>;
 				delete pending[f.stage];
+				autoNote = '';
 				error = `'${label(f.stage)}' 실패: ${f.error}`;
 				refresh(true);
 			} else if (e.type === 'setup.changed') {
 				const c = e as Extract<SetupEvent, { type: 'setup.changed' }>;
 				// 생성 결과가 들어오면 그 단계의 편집을 새 값으로 바꾼다
-				const generated = c.why === 'generated';
+				const generated = c.why === 'generated' || c.why === 'auto-done';
+				if (c.why === 'auto-step' && c.note) autoNote = c.note;
+				if (c.why === 'auto-done') {
+					autoNote = '';
+					overview = true;
+				}
 				if (c.why === 'generated' && c.stage === selected) {
 					// 통째로 다시 만들었으면 살리기 표시를 비우고, 항목을 다시 만들었으면 그 항목만 뺀다
 					const j = jobs.find((x) => x.job === c.job);
@@ -138,6 +158,7 @@
 				if (c.why === 'ended' && c.job) {
 					delete streams[c.job];
 					delete pending[c.stage];
+					autoNote = '';
 				}
 				refresh(!(generated && c.stage === selected));
 			}
@@ -221,7 +242,22 @@
 
 	const stopJob = (job: string) => act(() => api.post(`${w(id)}/draft/jobs/${job}/stop`));
 	const jobLabel = (j: (typeof jobs)[number]) =>
-		j.kind === 'chat' ? '대화' : j.kind === 'redo' ? `다시 만들기: ${(j.keys ?? []).join(', ')}` : `${j.part && PART_LABEL[j.part] ? PART_LABEL[j.part] + ' ' : ''}만들기`;
+		j.kind === 'auto'
+			? '전체 자동 생성'
+			: j.kind === 'chat'
+				? '대화'
+				: j.kind === 'redo'
+					? `다시 만들기: ${(j.keys ?? []).join(', ')}`
+					: `${j.part && PART_LABEL[j.part] ? PART_LABEL[j.part] + ' ' : ''}만들기`;
+
+	const runAuto = () =>
+		act(async () => {
+			if (dirty) await save();
+			if (allGenerated && !confirm('이미 생성된 초안을 전제부터 끝까지 새로 자동 생성할까요? (이전 결과는 기록에 남습니다)')) return;
+			autoNote = '전체 자동 생성 시작…';
+			await api.post(`${w(id)}/draft/auto`, { direction: direction.trim() || undefined });
+			await refresh(true);
+		});
 
 	const approve = () =>
 		act(async () => {
@@ -244,7 +280,8 @@
 	const finalize = (firstScene: boolean) =>
 		act(async () => {
 			problems = [];
-			const r = await api.post<{ ok: boolean; problems?: string[] }>(`${w(id)}/draft/finalize`);
+			if (dirty) await save();
+			const r = await api.post<{ ok: boolean; problems?: string[] }>(`${w(id)}/draft/finalize`, { autoApprove: true });
 			if (!r.ok) {
 				problems = r.problems ?? [];
 				return;
@@ -268,6 +305,7 @@
 	<h1>{id} <span class="muted">초안 만들기</span></h1>
 	<span class="dot" class:on={connected} title={connected ? '런타임 연결됨' : '런타임 연결 끊김'}></span>
 	<span class="spacer"></span>
+	<button class="primary" disabled={makingAny} onclick={runAuto}>{autoRunning ? '자동 생성 중…' : allGenerated ? '처음부터 다시 자동 생성' : '전체 초안 자동 생성'}</button>
 	<button onclick={() => act(openSettings)}>{settings ? '설정 닫기' : '모델 설정'}</button>
 	{#if jobs.length}
 		<span class="status run" title={jobs.map((j) => `${label(j.stage)} · ${jobLabel(j)}`).join('\n')}>작업 {jobs.length}개</span>
@@ -297,23 +335,28 @@
 {:else if view && cur}
 	<div class="layout">
 		<nav>
+			<button class="stage" class:on={overview} onclick={openOverview}>
+				<span>한 화면 요약</span>
+				<span class="badges">
+					{#if view.voicePreset}<span class="badge approved">{view.voicePreset}</span>{/if}
+				</span>
+			</button>
 			{#each view.stages as s, i (s.id)}
-				<button class="stage" class:on={s.id === selected} onclick={() => select(s.id)}>
+				<button class="stage" class:on={!overview && s.id === selected} onclick={() => select(s.id)}>
 					<span>{i + 1}. {s.label}</span>
 					<span class="badges">
 						{#if jobs.some((j) => j.stage === s.id)}<span class="badge run">작업 중</span>{/if}
 						<span class="badge {s.status}">{STATUS_LABEL[s.status]}</span>
 					</span>
 				</button>
-				{#if s.id === 'questions'}<p class="muted small order">아래 단계는 순서 없이 만들 수 있습니다</p>{/if}
 			{/each}
 			<div class="final">
-				<button class="primary" disabled={!allApproved || makingAny} onclick={() => finalize(true)}>확정하고 첫 장면 쓰기</button>
-				<button disabled={!allApproved || makingAny} onclick={() => finalize(false)}>확정만</button>
+				<button class="primary" disabled={!allGenerated || makingAny} onclick={() => finalize(true)}>확정하고 첫 장면 쓰기</button>
+				<button disabled={!allGenerated || makingAny} onclick={() => finalize(false)}>확정만</button>
 				<p class="muted small">
-					{allApproved
-						? `bible 파일로 바꾸고 검사합니다. 확정한 뒤에는 초안 화면으로 돌아올 수 없습니다. 첫 장면은 작품 설정의 모델로 쓰고 호출은 많아야 ${FIRST_SCENE_MAX_CALLS}번입니다.`
-						: '모든 단계를 승인하면 확정할 수 있습니다.'}
+					{allGenerated
+						? `고친 내용이 있어도 바로 저장·승인 후 bible로 확정합니다. 첫 장면은 호출 많아야 ${FIRST_SCENE_MAX_CALLS}번입니다.`
+						: '위의 "전체 초안 자동 생성"을 누르면 전제만으로 끝까지 만듭니다.'}
 				</p>
 				{#if problems.length}
 					<div class="problems">
@@ -327,6 +370,81 @@
 		</nav>
 
 		<main>
+			{#if autoRunning}
+				<div class="autobanner">
+					<b>전체 초안 자동 생성 중</b> — {autoNote || '진행 중…'}
+					<button class="small" onclick={() => act(() => api.post(`${w(id)}/stop`))}>멈추기</button>
+				</div>
+				{#each jobs.filter((j) => j.kind === 'auto') as j (j.job)}
+					<pre class="stream">{streams[j.job]?.text || '모델 응답을 기다리는 중…'}</pre>
+				{/each}
+			{/if}
+			{#if overview}
+				<div class="stagehead">
+					<h2>한 화면 요약</h2>
+					{#if view.voicePreset}<span class="badge approved">문체 프리셋: {view.voicePreset}</span>{/if}
+					{#if view.metrics}
+						<span class="badge {view.metrics.pass ? 'approved' : 'stale'}">
+							Lint {view.metrics.pass ? '통과' : '점검 필요'}
+						</span>
+					{/if}
+				</div>
+				{#if view.metrics}
+					<div class="metricsbar">
+						<span>동질화 <b>{view.metrics.homogeneity.pairwiseLexicalOverlap}</b></span>
+						<span>대사 분산 <b>{view.metrics.homogeneity.dialogueLengthStd}</b></span>
+						<span>인물 활용 <b>{Math.round(view.metrics.cohesion.castUtilization * 100)}%</b></span>
+						<span>관계 밀도 <b>{view.metrics.cohesion.relationDensity}</b></span>
+						<span>문체 결함/1k <b>{view.metrics.style.defectsPer1kChars}</b></span>
+					</div>
+				{/if}
+				{#if !allGenerated && !autoRunning}
+					<p class="muted">아직 전체 초안이 만들어지지 않았습니다. 오른쪽 위의 <b>전체 초안 자동 생성</b>을 누르면 전제만으로 끝까지 자동으로 채워집니다.</p>
+				{:else}
+					{@const prem = stageVal('premise')}
+					{@const wld = stageVal('world')}
+					{@const chs = stageVal('characters')}
+					{@const rel = stageVal('relations')}
+					{@const plt = stageVal('plot')}
+					{@const sty = stageVal('style')}
+					<div class="summary-grid">
+						<section class="scard">
+							<div class="scard-head"><h3>전제 · 시점</h3><button class="small" onclick={() => select('premise')}>고치기</button></div>
+							{#if prem}<p><b>{prem.title || '(가제 없음)'}</b> · {prem.genre || '-'} · {chs?.pov || prem.pov || '-'}</p><p class="muted small">{prem.premise}</p>{/if}
+						</section>
+						<section class="scard">
+							<div class="scard-head"><h3>배경과 규칙 ({wld?.places.length ?? 0}곳 · {wld?.rules.length ?? 0}개)</h3><button class="small" onclick={() => select('world')}>고치기</button></div>
+							{#if wld}
+								<ul>{#each wld.rules as r, i (i)}<li><b>{r.title || `규칙 ${i + 1}`}</b>: {r.text}</li>{/each}</ul>
+							{/if}
+						</section>
+						<section class="scard">
+							<div class="scard-head"><h3>인물 ({chs?.characters.length ?? 0}명)</h3><button class="small" onclick={() => select('characters')}>고치기</button></div>
+							{#if chs}
+								<ul>{#each chs.characters as c, i (i)}<li><b>{c.name}</b>{c.major ? ' (주요)' : ''}: {c.summary}</li>{/each}</ul>
+							{/if}
+						</section>
+						<section class="scard">
+							<div class="scard-head"><h3>관계 ({rel?.relations.length ?? 0}쌍)</h3><button class="small" onclick={() => select('relations')}>고치기</button></div>
+							{#if rel}
+								<ul>{#each rel.relations as r, i (i)}<li><b>{r.a}–{r.b}</b>: {r.text}</li>{/each}</ul>
+							{/if}
+						</section>
+						<section class="scard">
+							<div class="scard-head"><h3>장별 아웃라인 ({plt?.chapters.length ?? 0}장)</h3><button class="small" onclick={() => select('plot')}>고치기</button></div>
+							{#if plt}
+								<ul>{#each plt.chapters as ch, i (i)}<li><b>{i + 1}장 {ch.title}</b> ({ch.points.length}항목): {ch.points[0] ?? ''}</li>{/each}</ul>
+							{/if}
+						</section>
+						<section class="scard">
+							<div class="scard-head"><h3>예시 대사 · 서술 원칙</h3><button class="small" onclick={() => select('style')}>고치기</button></div>
+							{#if sty}
+								<ul>{#each sty.examples as ex, i (i)}<li><b>{ex.character}</b>: "{ex.lines[0] ?? ''}" (총 {ex.lines.length}줄)</li>{/each}</ul>
+							{/if}
+						</section>
+					</div>
+				{/if}
+			{:else}
 			<div class="stagehead">
 				<h2>{cur.label}</h2>
 				<span class="badge {cur.status}">{STATUS_LABEL[cur.status]}</span>
@@ -389,6 +507,7 @@
 				</div>
 			{:else if !curMaking}
 				<p class="muted">아직 만들지 않았습니다. 위의 만들기를 누르세요.</p>
+			{/if}
 			{/if}
 		</main>
 
@@ -662,5 +781,54 @@
 		color: var(--warn, #b26a00);
 		font-size: 0.9em;
 		margin: 4px 0;
+	}
+	.autobanner {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 10px 12px;
+		margin-bottom: 10px;
+		border: 1px solid var(--accent);
+		background: var(--accent-weak);
+		border-radius: 8px;
+		font-size: 0.92em;
+	}
+	.metricsbar {
+		display: flex;
+		gap: 14px;
+		flex-wrap: wrap;
+		padding: 8px 12px;
+		margin: 8px 0 12px;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		font-size: 0.88em;
+		background: var(--bg);
+	}
+	.summary-grid {
+		display: grid;
+		gap: 10px;
+	}
+	.scard {
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		padding: 10px 12px;
+	}
+	.scard-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin-bottom: 6px;
+	}
+	.scard-head h3 {
+		margin: 0;
+		font-size: 0.95em;
+	}
+	.scard ul {
+		margin: 4px 0 0;
+		padding-left: 18px;
+		font-size: 0.9em;
+	}
+	.scard li {
+		margin: 3px 0;
 	}
 </style>

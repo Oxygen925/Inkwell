@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Assembled } from "../../core/assemble/assemble.ts";
+import { voicePreset } from "../../core/style/voices.ts";
 import { DRAFT_SYSTEM, STAGE_INPUT_LABEL, taskText } from "./draft-prompts.ts";
 import type { DraftBeat, DraftChapter, DraftContent, DraftFact, DraftRegister, DraftRule } from "./draft.ts";
 import { nowIso, writeJsonAtomic } from "../../core/util.ts";
@@ -513,8 +514,36 @@ export class DraftStore {
   /** 항목 단위 다시 뽑기의 결과를 넣는다. 지금 값은 이전 결과로 보관한다 */
   putRedo(stage: StageId, part: string, keys: string[], items: unknown, stamp?: InputStamp) {
     const f = this.file(stage);
+    const prevVal = f.value;
     const { value, missing } = applyItems(stage, f.value as never, keys, items);
     if (missing.length === keys.length) throw new Error("다시 만든 항목이 응답에 없습니다");
+    // 인물 항목을 다시 뽑아 이름이 바뀌면 같은 단계의 후보(picks) 대상 이름도 함께 맞춘다
+    if (stage === "characters" && prevVal) {
+      const before = (prevVal as CharactersValue).characters ?? [];
+      const after = (value as CharactersValue).characters ?? [];
+      const renamed = new Map<string, string>();
+      for (const k of keys) {
+        if (!k.startsWith("characters:")) continue;
+        const idx = Number(k.split(":")[1]);
+        const oldName = before[idx]?.name;
+        const newName = after[idx]?.name;
+        if (oldName && newName && oldName !== newName) renamed.set(oldName, newName);
+      }
+      if (renamed.size) {
+        const cv = value as CharactersValue;
+        cv.picks = cv.picks.map((p) => {
+          if (p.target.kind === "trait" && renamed.has(p.target.character)) {
+            const next = renamed.get(p.target.character)!;
+            return {
+              ...p,
+              label: p.label.replaceAll(p.target.character, next),
+              target: { ...p.target, character: next },
+            };
+          }
+          return p;
+        });
+      }
+    }
     f.history.push({ at: nowIso(), why: "generate", value: f.value, parts: { ...f.parts } });
     f.value = value;
     f.parts = { ...f.parts, [part]: nowIso() };
@@ -752,12 +781,14 @@ function render(inputs: Partial<StageValues>): string {
 }
 
 /** 생성 지시 (8부 4절). 공통 원칙 + 승인한 단계 + (뒤 부분이면) 이 단계의 지금 값 + 작가의 방향 + 과업 */
-export function draftMessages(task: string, inputs: Partial<StageValues>, opts: { direction?: string; current?: unknown; chat?: ChatTurn[] } = {}): Assembled {
+export function draftMessages(task: string, inputs: Partial<StageValues>, opts: { direction?: string; current?: unknown; chat?: ChatTurn[]; voicePreset?: string } = {}): Assembled {
+  const preset = task === "draft_style_examples" ? voicePreset(opts.voicePreset) : undefined;
   const blocks = [
     `# 승인한 단계\n${render(inputs) || "(아직 없음)"}`,
     opts.current !== undefined ? `# 이 단계의 지금 값\n${JSON.stringify(opts.current, null, 1)}` : "",
     opts.chat?.length ? `# 작가와 나눈 대화 (합의한 것을 따른다. 작가의 말이 AI의 말보다 앞선다)\n${transcript(opts.chat)}` : "",
     opts.direction?.trim() ? `# 작가의 방향 (가장 앞선다)\n${opts.direction.trim()}` : "",
+    preset ? `# 문체 예문 (이 어조와 호흡에 맞춰 예시 장면과 대사를 쓴다)\n${preset.sample}` : "",
     `${taskText(task)}\n\n과업: ${task}`,
   ].filter(Boolean);
   return {
@@ -774,6 +805,98 @@ const transcript = (chat: ChatTurn[]) => chat.map((t) => `${t.role === "author" 
 
 export const CHAT_TASK = "draft_chat";
 export const REDO_TASK = "draft_redo";
+export const CONCEPT_TASK = "draft_concept";
+export const SELECT_TASK = "draft_select";
+
+export interface ConceptOption {
+  title: string;
+  genre: string;
+  pov: string;
+  voicePreset: string;
+  hook: string;
+  conflict: string;
+  tone: string;
+  slots: string[];
+}
+
+export function normalizeConcepts(raw: unknown): ConceptOption[] {
+  const r = obj(raw);
+  return arr(r.concepts)
+    .map((c) => {
+      const o = obj(c);
+      const vp = str(o.voicePreset);
+      return {
+        title: str(o.title),
+        genre: str(o.genre),
+        pov: str(o.pov),
+        voicePreset: voicePreset(vp) ? vp : "plain",
+        hook: str(o.hook),
+        conflict: str(o.conflict),
+        tone: str(o.tone),
+        slots: strs(o.slots),
+      };
+    })
+    .filter((c) => c.conflict || c.hook);
+}
+
+/** 선택된 컨셉 기획안을 questions 단계의 확정 답안(picks)으로 변환한다 */
+export function conceptToQuestions(c: ConceptOption): QuestionsValue {
+  const mk = (id: string, label: string, answer: string): DraftPick => ({
+    id,
+    label,
+    options: answer ? [answer] : [],
+    answer,
+    target: { kind: "answer" },
+  });
+  return {
+    picks: [
+      mk("c_hook", "장르적 재미와 훅", c.hook),
+      mk("c_conflict", "핵심 갈등과 대가", c.conflict),
+      mk("c_tone", "결말이 남길 정서", c.tone),
+      mk("c_slots", "필수 인물 자리 (주인공·사건 당사자·대립축)", c.slots.join(" / ")),
+    ].filter((p) => p.answer),
+  };
+}
+
+/** 컨셉 확장(3안 발산) 지시 조립 */
+export function conceptMessages(premise: PremiseValue, opts: { direction?: string } = {}): Assembled {
+  const blocks = [
+    `# 작가의 전제\n${JSON.stringify(premise, null, 1)}`,
+    opts.direction?.trim() ? `# 작가의 방향 (가장 앞선다)\n${opts.direction.trim()}` : "",
+    `${taskText(CONCEPT_TASK)}\n\n과업: ${CONCEPT_TASK}`,
+  ].filter(Boolean);
+  return {
+    messages: [
+      { role: "system", content: DRAFT_SYSTEM },
+      { role: "user", content: blocks.join("\n\n") },
+    ],
+    refs: {},
+    meta: blocks.map((b, i) => ({ block: `b${i}`, chars: b.length })),
+  };
+}
+
+/** 발산된 후보(컨셉 3안, 인물 성격, 비밀, 반전·결말) 중 최적 안을 자동 선별하는 지시 조립 */
+export function selectMessages(
+  inputs: Partial<StageValues>,
+  items: { id: string; label: string; options: string[]; allowEmpty?: boolean }[],
+  opts: { context?: unknown; direction?: string } = {},
+): Assembled {
+  const blocks = [
+    `# 승인한 단계\n${render(inputs) || "(아직 없음)"}`,
+    opts.context !== undefined ? `# 현재 단계 맥락\n${JSON.stringify(opts.context, null, 1)}` : "",
+    opts.direction?.trim() ? `# 작가의 방향 (가장 앞선다)\n${opts.direction.trim()}` : "",
+    `# 선별할 후보 목록\n${JSON.stringify(items, null, 1)}`,
+    `${taskText(SELECT_TASK)}\n\n과업: ${SELECT_TASK}`,
+  ].filter(Boolean);
+  return {
+    messages: [
+      { role: "system", content: DRAFT_SYSTEM },
+      { role: "user", content: blocks.join("\n\n") },
+    ],
+    refs: {},
+    meta: blocks.map((b, i) => ({ block: `b${i}`, chars: b.length })),
+  };
+}
 
 /** 다시 만들 자리를 가린 값. 다른 칸(뼈대, 살린 항목)은 맥락으로 남기되 버린 안의 내용은 보여 주지 않는다 (사용자 결정 2026-11-20) */
 function maskItems(value: unknown, keys: string[]): unknown {
@@ -810,17 +933,19 @@ export function redoMessages(
   inputs: Partial<StageValues>,
   current: unknown,
   keys: string[],
-  opts: { direction?: string; chat?: ChatTurn[] } = {},
+  opts: { direction?: string; chat?: ChatTurn[]; voicePreset?: string } = {},
 ): Assembled {
   const items = itemsOf(stage, part, current);
   const show = (pred: (k: string) => boolean) =>
     items.filter((x) => pred(x.key)).map((x) => `- ${x.key}: ${JSON.stringify(x.value)}`).join("\n") || "(없음)";
+  const preset = stage === "style" ? voicePreset(opts.voicePreset) : undefined;
   const blocks = [
     `# 승인한 단계\n${render(inputs) || "(아직 없음)"}`,
     // 다시 만들 항목의 지금 값은 보여 주지 않는다. 보여 주면 모델이 새로 만들지 않고 고쳐 쓴다 (사용자 결정 2026-11-20)
     `# 이 단계의 지금 값 (다시 만들 자리는 가렸다)\n${JSON.stringify(maskItems(current, keys), null, 1)}`,
     opts.chat?.length ? `# 작가와 나눈 대화 (합의한 것을 따른다. 작가의 말이 AI의 말보다 앞선다)\n${transcript(opts.chat)}` : "",
     opts.direction?.trim() ? `# 작가의 방향 (가장 앞선다)\n${opts.direction.trim()}` : "",
+    preset ? `# 문체 예문 (이 어조와 호흡에 맞춰 예시 장면과 대사를 쓴다)\n${preset.sample}` : "",
     `# 이 단계의 규칙과 항목의 모양 (답의 형식은 맨 아래 과업을 따른다)\n${taskText(draftTask(stage, part), false)}`,
     `# 작가가 살린 항목 (바꾸지 않는다)\n${show((k) => !keys.includes(k))}\n\n# 버린 안 (작가가 버린 것. 이것과 다른 것을 새로 만든다)\n${items.filter((x) => keys.includes(x.key)).map((x) => `- ${x.key}: ${brief(x.value)}`).join("\n")}`,
     `${taskText(REDO_TASK)}\n\n다시 만들 키: ${keys.join(", ")}\n과업: ${REDO_TASK}`,

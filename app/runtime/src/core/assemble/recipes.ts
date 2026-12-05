@@ -4,18 +4,19 @@
 import { styleGuides } from "../style/engine.ts";
 import { WRITING_RULES } from "../style/rules-prose.ts";
 import type { Fact, Id, SceneContract } from "../types.ts";
-import { addressBlock, type Assembled, assemble, type Block, compose, contractBlock, type Ctx, defineRecipe, factLine, history, staticBlock } from "./assemble.ts";
+import { addressBlock, type Assembled, assemble, type Block, castProfilesBlock, compose, contractBlock, type Ctx, defineRecipe, factLine, history, staticBlock } from "./assemble.ts";
 
 /**
  * 집필의 블록 순서. 코어가 만드는 블록과 모듈이 끼우는 블록의 자리를 함께 정한다.
  * 모듈이 끼우는 자리: summaries, scene-facts, mentions, clock, reinforce(장기 기억), threads(플롯)
  */
-const WRITE_ORDER = ["static", "summaries", "history", "scene-facts", "mentions", "clock", "threads", "address", "reinforce", "guides", "contract", "original", "avoid", "task"];
+const WRITE_ORDER = ["static", "summaries", "history", "cast-profiles", "scene-facts", "mentions", "clock", "threads", "address", "reinforce", "guides", "contract", "original", "avoid", "task"];
 defineRecipe("write", WRITE_ORDER);
 
 const TAG_RULE = `대사(큰따옴표)마다 여는 따옴표 바로 앞에 화자 표식을 붙인다. 형식은 [[화자>청자]]이다.
 - 이름은 출연진에 적힌 이름을 그대로 쓴다. 청자가 여럿이면 쉼표로 잇고, 모두에게 하는 말이면 '모두', 혼잣말이면 '혼잣말'이라고 쓴다.
-- 예: [[화자 이름>청자 이름]] "대사"
+- 단독 대사 예: [[화자 이름>청자 이름]] "대사"
+- 서술과 함께 쓰는 예: 서진은 찻잔을 내려놓았다. [[화자 이름>청자 이름]] "잠깐만요."
 - 표식 말고는 다른 메타 표기를 쓰지 않는다.`;
 
 // ────────────────────────────────────────── 과업별 조립
@@ -24,29 +25,33 @@ const TAG_RULE = `대사(큰따옴표)마다 여는 따옴표 바로 앞에 화�
 export function writeMessages(ctx: Ctx, contract: SceneContract, opts: { avoid?: string[]; factor?: number } = {}): Assembled {
   const hist = history(ctx);
   const guides = styleGuides(ctx);
-  // 첫 장면은 독자가 이 세계와 인물을 처음 만나는 자리다. 설명을 줄이라는 기본 원칙에 밀려 도입이 빠지지 않게 범위를 정해 준다 (2026-11-20)
+  // 첫 장면은 독자가 이 세계와 인물을 처음 만나는 자리다. 브리핑은 막되, 현장 착지(2~4문장) 뒤 사건으로 들어가게 균형을 잡는다 (2026-12-01)
   const where = hist.text
     ? "직전 장면에 바로 이어지게 쓴다."
-    : "이야기의 첫 장면으로 쓴다. 독자는 이 세계와 인물을 처음 만난다. 사건으로 들어가기 전에 시점 인물이 누구이고 어디에 있으며 무엇을 원하거나 무엇에 막혀 있는지, 이 장면을 따라가는 데 필요한 세계의 규칙 한두 가지를 인물의 행동과 감각, 주변의 반응 속에서 세운다. 설정을 목록처럼 늘어놓지는 않지만, 독자가 따라오는 데 필요한 것은 빼지 않는다. 이 장면에서는 이것이 '설명을 줄인다'는 기본 원칙보다 앞선다.";
+    : "이야기의 첫 장면으로 쓴다. 독자는 이 세계와 인물을 처음 만나므로, 첫 문장부터 맥락 없는 대사나 전문 용어로 급발진하지 않는다. 먼저 2~4문장으로 독자가 지금 시간·공간·분위기를 눈앞에 그릴 수 있게 현장에 착지시킨 뒤 사건이나 인물의 등장으로 들어간다. 혼자 서서 신분·출연진을 브리핑하는 도입('오늘부터 ~한다', 명사구 자기소개, 출연진 호명)은 쓰지 않고, 인물의 처지와 필요한 세계 규칙 한두 가지는 사건과 대화 사이사이에 독자가 따라올 수 있는 속도로 자연스럽게 풀어 넣는다.";
   const task = ctx.original
     ? `장면 계약대로, 아래 '원래 장면'과 같은 자리에서 같은 사건을 다른 버전으로 쓴다. 원래 장면의 문장을 옮기지 않는다. 원래 장면 뒤에 일어날 일은 쓰지 않는다. ${where}`
     : `장면 계약대로 다음 장면 하나를 소설 본문으로 쓴다. ${where}`;
   // 시나리오가 있는 계약은 그 순서로 쓴다. 분량은 시나리오가 정하고, 짧다고 이어 쓰지 않는다 (2026-11-24 사용자 결정)
   const flow = contract.scenario?.length
-    ? " 계약의 시나리오 단계를 순서대로 빠짐없이 본문으로 옮기고, 마지막 단계에서 장면을 맺는다. 시나리오에 없는 큰 사건을 더하지 않는다. 단계의 문장을 본문에 그대로 옮기지 않고, 단계마다 분량을 똑같이 나누지도 않는다. 분량을 채우려고 같은 상황을 늘이지 않는다."
+    ? " 계약의 시나리오 단계를 순서대로 빠짐없이 본문으로 옮기고, 마지막 단계에서 장면을 맺는다. 준비·이동 단계는 간결하게 묶어 넘기고 갈등이나 변화가 드러나는 핵심 단계에 호흡을 싣는다. 시나리오에 없는 큰 사건을 더하지 않으며, 단계 문장을 그대로 옮기지 않는다."
     : "";
+  const castProfiles = castProfilesBlock(ctx, contract);
   const own: Block[] = [
-    { id: "static", zone: "static", role: "system", priority: 10, required: true, text: staticBlock(ctx) },
+    // 집필은 불출연 주요 인물을 static에서 빼고 cast-profiles에 출연진만 싣는다
+    { id: "static", zone: "static", role: "system", priority: 10, required: true, text: staticBlock(ctx, { majors: false }) },
     { id: "history", zone: "history", role: "user", priority: 8, text: hist.text ? `# 직전 장면\n${hist.text}` : "", fit: (max) => ({ text: `# 직전 장면\n…${hist.text.slice(-(max - 12))}`, dropped: 0 }) },
+    { id: "cast-profiles", zone: "volatile", role: "user", priority: 8, text: castProfiles.text },
     { id: "address", zone: "volatile", role: "user", priority: 8, text: addressBlock(ctx, contract.cast) },
-    { id: "guides", zone: "volatile", role: "user", priority: 2, text: guides.length ? `# 문체 교정 지침\n${guides.map((g) => `- ${g}`).join("\n")}` : "" },
+    { id: "guides", zone: "volatile", role: "user", priority: 8, text: guides.length ? `# 문체 교정 지침\n${guides.map((g) => `- ${g}`).join("\n")}` : "" },
     { id: "contract", zone: "volatile", role: "user", priority: 10, required: true, text: contractBlock(ctx, contract) },
     { id: "original", zone: "volatile", role: "user", priority: 10, required: true, text: ctx.original ? `# 원래 장면 (같은 자리를 다시 쓴다)\n${ctx.original}` : "" },
     { id: "avoid", zone: "volatile", role: "user", priority: 10, required: true, text: opts.avoid?.length ? `# 피해야 할 것 (앞선 시도에서 나온 문제)\n${opts.avoid.map((a) => `- ${a}`).join("\n")}` : "" },
     { id: "task", zone: "volatile", role: "user", priority: 10, required: true, text: `# 과업\n과업: write\n${task}${flow} 제목, 설명, 메모 없이 본문만 쓴다.\n${TAG_RULE}\n\n${ctx.writingRules ?? WRITING_RULES}` },
   ];
   // 모듈이 끼운 블록이 WRITE_ORDER의 자리에 들어간다. 블록에 실린 사실은 검수가 그대로 받는다
-  const { blocks, facts, warnings } = compose("write", own, { ctx, contract, window: hist.node });
+  const { blocks, facts: modFacts, warnings } = compose("write", own, { ctx, contract, window: hist.node });
+  const facts = [...castProfiles.facts, ...modFacts].filter((f, i, arr) => arr.findIndex((x) => x.id === f.id) === i);
   const { messages, assembly } = assemble(ctx, blocks, ctx.work.config.budget.outputWrite, opts.factor ?? 1, {
     warnings, window: hist.node?.id, stateAt: ctx.path[ctx.path.length - 1]?.id,
   });
@@ -97,7 +102,7 @@ JSON 하나로만 낸다.
 }
 - style.tell은 서술이 독자에게 맡길 것을 대신 해 줄 때 낸다. 설명: 인물의 말이나 행동, 단서의 뜻을 화자가 풀어 짚는 문장. 강조: 이미 보여 준 것을 다시 세워 힘주는 문장(같은 단서나 숫자를 되풀이, 한 줄 문단으로 의미를 세움). 정보: 장면에 필요 없는 정보를 늘어놓거나 같은 배경 묘사를 장면 안에서 되풀이하는 문장. 근거 번호 없이 type을 적는다. 뚜렷한 것만, type마다 가장 두드러진 하나씩만 낸다.
 - voice.drift는 인물의 대사가 말투 기준(설명, 예시 대사)에서 뚜렷하게 벗어났을 때만 낸다. 근거 번호 대신 entity를 적는다.
-- scene.continuity는 초안 안에서 앞뒤가 어긋나거나, 본문에 설명 없이 상황이 바뀔 때 낸다. 동선과 이동 수단(걸어가던 인물이 차에 탔다는 서술 없이 차를 몰고 있음), 날씨(안개만 묘사된 장면에 앞에서 내린 적 없는 비나 빗물), 시간, 장소, 소지품, 누가 어디에 있는지가 해당한다.
+- scene.continuity는 초안 안에서 앞뒤가 어긋나거나, 본문에 설명 없이 상황이 바뀔 때 낸다. 동선과 이동 수단(걸어가던 인물이 차에 탔다는 서술 없이 차를 몰고 있음, 문 앞에 있던 인물이 이동 없이 계산대 앞에서 행동), 물건의 상태·순서(아직 손에 들고 있는 물건을 이미 내려놓은 것처럼 말함, 앞에서 들지도 않은 발뒤꿈치를 갑자기 내림), 날씨(안개만 묘사된 장면에 앞에서 내린 적 없는 비나 빗물), 시간, 장소, 소지품, 누가 어디에 있는지가 해당한다.
 - scene.continuity는 너그럽게 읽지 않는다. '그럴 수도 있다'고 메워 읽어야 이어지는 비약이라면, 독자가 멈칫할 곳으로 보고 낸다. 바뀐 이유나 과정이 본문에 한 문장이라도 나와 있으면 내지 않는다.
 - scene.continuity의 quote에는 어긋남이 처음 드러나는 문장을 옮긴다. 빠진 과정이 있으면 그 과정이 있어야 했는데 없이 넘어간 첫 문장이다(예: 걷던 인물이 차에 탔다는 말 없이 처음 차 안에 있는 문장). 그 뒤에 이어지는 문장이 아니다. against에는 그와 맞지 않는 앞의 상황을 정한 문장을 옮긴다. 근거 번호 대신 against를 적는다.
 - quote와 against는 초안에서 글자 그대로 옮긴다. 화자 표식은 빼고 옮긴다.

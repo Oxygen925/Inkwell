@@ -86,11 +86,11 @@ export interface RoleModel {
 export interface WorkConfig {
 	mode: 'novel';
 	title: string;
-	models: Record<'plan' | 'write' | 'review' | 'extract' | 'summarize', RoleModel> & Partial<Record<'draft', RoleModel>>;
+	models: Record<'plan' | 'write' | 'review' | 'extract' | 'summarize', RoleModel> & Partial<Record<'draft' | 'polish', RoleModel>>;
 	length: { target: number; max: number };
 	limits: { continueMax: number; repairCalls: number; replanMax?: number; maxCalls: number; hardStreak: number };
 	statusAttrs: string[];
-	style: { enabled: boolean; window: number; offAfter: number; threshold: number; maxGuides: number };
+	style: { enabled: boolean; window: number; offAfter: number; threshold: number; maxGuides: number; voicePreset?: string; polish?: boolean };
 	rules: Record<string, string>;
 	gates: { contract: boolean; chapter: boolean; conflict: boolean; newEntity: boolean; outline: boolean };
 	/** 챕터를 닫을 때 뒤 장의 아웃라인을 자동으로 고친다. false면 끈다. 없으면 켠 것이다 */
@@ -273,12 +273,23 @@ export interface DraftStageView {
 	/** 승인 전에 AI와 나눈 말 */
 	chat: { role: 'author' | 'ai'; text: string; at: string }[];
 }
+export interface DraftMetricsView {
+	valid: boolean;
+	validationProblems: string[];
+	bibleWarnings: string[];
+	homogeneity: { majorCount: number; sharedKeywords: { word: string; count: number; characters: string[] }[]; pairwiseLexicalOverlap: number; dialogueLengthStd: number };
+	cohesion: { castUtilization: number; unusedCharacters: string[]; relationDensity: number; factsBudgetOverflow: { name: string; count: number; limit: number }[]; chapterCount: number; avgPointsPerChapter: number };
+	style: { totalChars: number; defectCount: number; defectsPer1kChars: number; byRule: Record<string, number>; sampleDefects: string[] };
+	pass: boolean;
+}
 export interface DraftView {
 	created: string;
 	finalized?: string;
 	running: boolean;
-	/** 도는 초안 작업 (생성, 골라 다시 뽑기, 대화) */
-	jobs: { job: string; stage: StageId; part?: string; kind: 'generate' | 'redo' | 'chat'; keys?: string[] }[];
+	voicePreset?: string;
+	metrics?: DraftMetricsView;
+	/** 도는 초안 작업 (생성, 골라 다시 뽑기, 대화, 전체 자동 생성) */
+	jobs: { job: string; stage: StageId; part?: string; kind: 'generate' | 'redo' | 'chat' | 'auto'; keys?: string[] }[];
 	stages: DraftStageView[];
 }
 export type SetupEvent =
@@ -304,6 +315,11 @@ export interface LabTag {
 	key: string;
 	label: string;
 }
+export interface VoicePresetInfo {
+	id: string;
+	label: string;
+	description: string;
+}
 export interface LabOverview {
 	defaults: { rules: string; repeats: number; model: LabModel };
 	fixtures: {
@@ -319,6 +335,7 @@ export interface LabOverview {
 		referencesSeen: number;
 	}[];
 	tags: LabTag[];
+	voicePresets?: VoicePresetInfo[];
 	/** 채택 기준: 승패가 갈린 표의 수, 같은 안이 앞서야 하는 장르의 수 */
 	adopt: { votes: number; genres: number };
 	experiments: {
@@ -393,8 +410,8 @@ export interface LabView {
 	model: LabModel;
 	repeats: number;
 	fixtures: { id: string; genre: string; title: string; source?: LabSource }[];
-	a: { name: string; rules: string };
-	b: { name: string; rules: string };
+	a: { name: string; rules: string; voicePreset?: string; polish?: boolean };
+	b: { name: string; rules: string; voicePreset?: string; polish?: boolean };
 	diff: { onlyA: string[]; onlyB: string[] };
 	status: { running: boolean; done: number; total: number; error?: string };
 	tags: LabTag[];

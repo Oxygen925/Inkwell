@@ -10,9 +10,10 @@ import { pruneRuns } from "../retention.ts";
 import { createStreamStripper } from "../speech.ts";
 import type { Work } from "../store.ts";
 import { checkAndRepair, countNote, styleJudge } from "../style/engine.ts";
+import { polishDraft } from "../style/polish.ts";
 import { REPLAN_MAX_DEFAULT } from "../style/rules-prose.ts";
 import { importManuscript } from "../tree.ts";
-import type { GateKind, Node, NodeId, Role, RoleModel, RunRecord, SceneContract, StepRecord, TraceEvent } from "../types.ts";
+import type { GateKind, Node, NodeId, PolishRole, Role, RoleModel, RunRecord, SceneContract, StepRecord, TraceEvent } from "../types.ts";
 import { appendJsonl, newId, nowIso, writeJsonAtomic } from "../util.ts";
 import { type LoopCtx, modules, planner, type RunOptions, type Step, Waiting } from "./module.ts";
 import { computeState, type StateView } from "./state.ts";
@@ -39,7 +40,8 @@ export async function runScenes(work: Work, opts: RunOptions): Promise<RunRecord
   mkdirSync(runDir, { recursive: true });
   const models = Object.fromEntries(
     Object.entries(work.config.models).map(([k, v]) => [k, { ...v, ...opts.override }]),
-  ) as Record<Role, RoleModel>;
+  ) as Record<Role, RoleModel> & Partial<Record<PolishRole, RoleModel>>;
+  if (!models.polish) models.polish = models.write;
   let bible: Bible | undefined;
   // mock은 사용량을 지어내므로 계수 보정에 쓰지 않는다
   const caller = new Caller(runDir, run, models, run.maxCalls, () => bible?.hash ?? "", opts.signal, (usage, chars, backend) => {
@@ -148,11 +150,13 @@ export async function runScenes(work: Work, opts: RunOptions): Promise<RunRecord
       const allContracts = work.contracts();
       for (let cur: SceneContract | undefined = contract; cur?.revises; cur = allContracts.find((x) => x.id === cur!.revises)) replansDone++;
       let result: Awaited<ReturnType<typeof checkAndRepair>>;
+      let lastFacts: import("../types.ts").Fact[] = [];
       for (let replans = replansDone; ; replans++) {
         check();
         log(replans ? `\n[집필] 고친 시나리오로 다시 씁니다` : `\n[집필]`);
         emit({ type: "draft.reset", run: run.id, label: "집필" });
         const base = writeMessages(ctx, contract);
+        lastFacts = base.facts ?? [];
         const draft = await write(ctx, caller, contract, base, o, step);
         result = await checkAndRepair(ctx, caller, contract, base, draft, o, step, output, { replan: replans < replanMax });
         if (!result.replan) break;
@@ -170,9 +174,16 @@ export async function runScenes(work: Work, opts: RunOptions): Promise<RunRecord
         contract = revised;
       }
 
+      // ── 문체 윤문 (선택)
+      let final = result.final;
+      if (work.config.style.polish) {
+        check();
+        const p = await polishDraft(ctx, caller, contract, final, o, step, lastFacts);
+        final = p.ev;
+      }
+
       // ── 수용
       check();
-      const final = result.final;
       const node: Node = {
         id: newId("n"),
         parent: after,

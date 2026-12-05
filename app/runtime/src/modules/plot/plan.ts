@@ -14,9 +14,10 @@ import { threadBlock } from "./threads.ts";
 export { outlineFor } from "./outline.ts";
 
 /**
- * 기획의 블록 순서. 다른 모듈이 끼우는 자리: extras, state, clock, summaries(장기 기억)
+ * 기획의 블록 순서. 정적(static) → 저변동(summaries) → 원문 창(history) → 변동(volatile) 순으로 두어 캐시 적중을 높인다.
+ * 다른 모듈이 끼우는 자리: summaries, extras, state, clock(장기 기억)
  */
-export const PLAN_ORDER = ["static", "entities", "extras", "state", "threads", "clock", "summaries", "history", "outline", "original", "direction", "revise", "errors", "task"];
+export const PLAN_ORDER = ["static", "summaries", "history", "entities", "extras", "state", "threads", "clock", "outline", "original", "direction", "revise", "errors", "task"];
 
 /** 기획 (3부 4절). id 대신 이름으로 받아 코드가 되돌린다. 스레드는 번호(t3)로 지목한다 */
 export function planMessages(ctx: Ctx, opts: { direction?: string; chapter: string; index: number; errors?: string[]; mustClose?: boolean; factor?: number; revise?: PlanRevision }): Assembled {
@@ -65,7 +66,7 @@ ${rewrite
   "threads": ["이 장면에서 움직일 열린 줄기 번호(t1). 없으면 빈 배열"],
   "time": {"relation": "same|later|earlier (직전 장면 대비)", "label": "later·earlier면 시점 표지(예: 다음 날 아침), 아니면 null"},
   "must": ["반드시 일어날 일. 1~3개"],
-  "scenario": ["이 장면에서 처음부터 끝까지 순서대로 일어날 일. 5~8개. 단계마다 누가 무엇을 하고 무엇이 드러나거나 달라지는지 한 문장으로 적는다"],
+  "scenario": ["이 장면에서 처음부터 끝까지 순서대로 일어날 일. 3~5개. 사건·대화·선택의 전환만 적고, 같은 행동의 반복이나 사소한 잔동작을 단계로 쪼개지 않는다"],
   "mustNot": ["일어나면 안 되는 일을 긍정문으로. 예: '두 사람이 서로의 정체를 알게 된다'. 아직 밝혀지면 안 되는 것, 시점 인물이 모르는 것"],${askCovers ? `
   "covers": ["이 장면이 담는 아웃라인 항목의 번호(o1)"],` : ""}
   "closesChapter": false
@@ -80,7 +81,7 @@ ${rewrite
 - 아웃라인의 지금 챕터 항목은 모두 일어났다('(끝남)'). 이 장면은 챕터를 마무리하는 장면으로 쓰고 closesChapter를 true로 한다. 아웃라인에 없는 큰 사건을 새로 벌이지 않는다.` : `
 - 한 챕터는 장면 여러 개(많아야 ${ctx.work.config.chapterMaxScenes}개)로 나눠 쓴다. 이 장면에는 아웃라인의 지금 챕터에서 아직 일어나지 않은 다음 항목 하나만 담고(짧은 항목이면 둘까지), 그 뒤 항목은 다음 장면에 남긴다. 남긴 항목이 이 장면에서 일어나지 않게 mustNot에 적는다. 챕터의 마지막 항목을 담은 장면에서만 closesChapter를 true로 한다.`}${outline ? `
 - 이미 쓰인 본문에서 정해진 것(위의 상태와 요약, 직전 장면)이 아웃라인보다 앞선다. 아웃라인의 항목이 지금까지의 사실과 어긋나면(이미 다르게 일어난 일을 전제하거나, 그 자리에 있을 수 없는 인물이 나오는 경우) 글자 그대로 따르지 않는다. 그 항목이 이야기에서 하려던 일을 지금의 사실에 맞게 바꿔서 담는다.` : ""}${!rewrite && !hist.text ? `
-- 이 장면은 이야기의 첫 장면이다. 사건에 들어가기 전에 시점 인물의 평소 처지와 장소, 이 이야기의 핵심 규칙 하나를 세우는 도입을 둔다. must의 첫 항목과 scenario의 첫 단계를 그 도입으로 적는다(예: '시점 인물이 평소 하던 일을 하며 이 세계에서 자신이 놓인 처지를 드러낸다').` : ""}`,
+- 이 장면은 이야기의 첫 장면이다. 아무 사건도 없는 일상·처지 소개만으로 장면을 채우지 않는다. 첫 장면부터 핵심 인물과의 만남이나 첫 갈등·이변이 바로 일어나게 두고, 시점 인물의 처지와 핵심 규칙은 그 사건 안에서 자연스럽게 드러나게 한다.` : ""}`,
     },
   ];
   // 다시 쓰기에서는 현재 상태·시점·줄기·아웃라인을 넣지 않는다. 원래 장면 뒤의 일로 끌려가기 때문이다

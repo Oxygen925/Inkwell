@@ -9,6 +9,7 @@ import type { Work } from "../store.ts";
 import type { AssemblyMeta, Fact, Id, Node, SceneContract, Summary } from "../types.ts";
 import { hash } from "../util.ts";
 import { type StateView, threadRefs } from "../kernel/state.ts";
+import { voicePreset } from "../style/voices.ts";
 
 export interface Ctx {
   work: Work;
@@ -22,6 +23,8 @@ export interface Ctx {
   coef?: number;
   /** 문체 실험(core/style/lab.ts)이 기본 집필 원칙을 바꿔 끼울 때만 넣는다. 평소 실행에서는 없다 */
   writingRules?: string;
+  /** 문체 실험이 내장 문체 표본을 지정할 때 넣는다. 평소 실행에서는 work.config.style.voicePreset을 쓴다 */
+  voicePreset?: string;
 }
 
 export interface Assembled {
@@ -139,8 +142,11 @@ export function staticBlock(ctx: Ctx, opts: { numberRules?: Record<string, Id>; 
   const parts: string[] = [];
   if (bible.instructions) parts.push(`# 작품 공통 지시\n${bible.instructions.trim()}`);
   if (bible.rules.length) {
+    const heading = opts.numberRules
+      ? "# 세계 규칙"
+      : "# 세계 규칙 (배경 전제 — 본문에 규칙을 나열·해설하지 않고 사건에 걸릴 때만 드러낸다)";
     parts.push(
-      `# 세계 규칙\n${bible.rules
+      `${heading}\n${bible.rules
         .map((r, i) => {
           if (opts.numberRules) {
             opts.numberRules[`w${i + 1}`] = r.id;
@@ -151,7 +157,8 @@ export function staticBlock(ctx: Ctx, opts: { numberRules?: Record<string, Id>; 
         .join("\n")}`,
     );
   }
-  if (opts.voice !== false && bible.voice.trim()) parts.push(`# 문체 예문 (이 문체를 따른다)\n${bible.voice.trim()}`);
+  const voiceSample = bible.voice.trim() || voicePreset(ctx.voicePreset ?? ctx.work.config.style.voicePreset)?.sample || "";
+  if (opts.voice !== false && voiceSample) parts.push(`# 문체 예문 (이 문체를 따른다)\n${voiceSample}`);
   if (opts.majors !== false) {
     // 캐시 앞부분이므로 bible의 작가 설정 가운데 잘 바뀌지 않는 것만 쓴다.
     // 상태 범주와, 승인·추출로 바뀌어 현행이 아닌 작가 사실은 장면 사실 쪽으로 간다
@@ -175,9 +182,71 @@ export function staticBlock(ctx: Ctx, opts: { numberRules?: Record<string, Id>; 
   return parts.join("\n\n");
 }
 
-/** static 구역에 들어가는 사실: 주요 인물의 작가 설정 가운데 현행이고 상태 범주가 아닌 것 */
+/** 작가 설정 가운데 공개·고정(상태 범주가 아닌) 사실 */
+export function isFixedAuthorFact(f: Fact): boolean {
+  return f.origin === "author" && !f.audience && f.category !== "state";
+}
+
+/** static 구역에 들어가는 사실: 주요 인물의 작가 설정 가운데 현행이고 상태 범주가 아닌 것 (기획·아웃라인 갱신용) */
 export function inStatic(ctx: Ctx, f: Fact): boolean {
-  return f.origin === "author" && !f.audience && f.category !== "state" && !!ctx.bible.entities.find((e) => e.id === f.subject)?.major;
+  return isFixedAuthorFact(f) && !!ctx.bible.entities.find((e) => e.id === f.subject)?.major;
+}
+
+/** 매 장면 반복되면 체크리스트처럼 보이는 세부 행동 트리거 속성 */
+const TRIGGER_ATTRS = new Set(["버릇", "습관", "감정 표현"]);
+
+/** 최근 2장면 본문에 이미 쓰인 버릇·습관인지 확인 (쿨다운) */
+function usedRecently(ctx: Ctx, value: string): boolean {
+  const recent = ctx.path
+    .filter((n) => n.body)
+    .slice(-2)
+    .map((n) => n.body!)
+    .join("\n");
+  if (!recent) return false;
+  // 2글자 이상 한글 어절 2개 이상이 최근 본문에 겹치면 이미 소비된 것으로 본다
+  const words = [...new Set(value.match(/[가-힣]{2,}/g) ?? [])].filter((w) => w.length >= 2);
+  if (!words.length) return false;
+  const hits = words.filter((w) => recent.includes(w)).length;
+  return hits >= Math.min(2, words.length);
+}
+
+/**
+ * 집필용 출연 인물 프로필. static에서 주요 인물을 빼고 이번 장면 출연진(contract.cast)만 동적으로 싣는다.
+ * - 불출연 인물과의 관계(object가 cast·mentions 밖)는 제외해 캐릭터 블리딩을 막는다.
+ * - 예시 대사는 매 장면 넣으면 복붙되므로 기본 집필에서 빼고 검수·재주입에 맡긴다.
+ * - 버릇·습관·감정 표현은 최근 2장면에 이미 등장했으면 쿨다운으로 빼서 체크리스트 반복을 막는다.
+ */
+export function castProfilesBlock(ctx: Ctx, contract: SceneContract): { text: string; facts: Fact[] } {
+  const { bible, view } = ctx;
+  const inScene = new Set<Id>([...contract.cast, ...(contract.mentions ?? [])]);
+  const allFacts: Fact[] = [];
+  const parts: string[] = [];
+  for (const id of contract.cast) {
+    const e = view.entities.get(id);
+    if (!e) continue;
+    const notes = bible.notes
+      .filter((n) => n.entity === id && (!n.audience || (contract.pov && n.audience.includes(contract.pov))))
+      .map((n) => n.text);
+    const facts = view.facts.filter(
+      (f) =>
+        f.subject === id &&
+        isFixedAuthorFact(f) &&
+        (!f.object || inScene.has(f.object)) &&
+        !(TRIGGER_ATTRS.has(f.attr.trim()) && usedRecently(ctx, f.value)),
+    );
+    allFacts.push(...facts);
+    if (!notes.length && !facts.length) continue;
+    parts.push(
+      [
+        `## ${e.name}${e.aliases.length ? ` (${e.aliases.join(", ")})` : ""}`,
+        ...notes,
+        ...facts.map((f) => `- ${f.attr}: ${f.value}`),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+  }
+  return { text: parts.length ? `# 출연 인물\n${parts.join("\n\n")}` : "", facts: allFacts };
 }
 
 /** 원문 창: 직전 장면. 화자 표식을 다시 붙인다 (7부 4.3절) */
@@ -214,7 +283,7 @@ export function contractBlock(ctx: Ctx, c: SceneContract): string {
     `반드시 일어날 일:\n${c.must.map((m) => `- [${m.id}] ${m.text}`).join("\n")}`,
     c.mustNot.length ? `일어나면 안 되는 일:\n${c.mustNot.map((m) => `- [${m.id}] ${m.text}`).join("\n")}` : "",
     c.scenario?.length ? `시나리오 (이 순서로 일어난다):\n${c.scenario.map((x, i) => `${i + 1}. [${x.id}] ${x.text}`).join("\n")}` : "",
-    `길이: 목표 ${c.length.target}자, 최대 ${c.length.max}자`,
+    `길이: 최대 ${c.length.max}자 (목표 분량은 따로 없다. 장면 내용에 맞게 자연스럽게 맺고 분량을 채우려고 늘이지 않는다)`,
   ]
     .filter(Boolean)
     .join("\n");

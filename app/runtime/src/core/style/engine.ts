@@ -13,7 +13,7 @@ import type { AddressRule, CountNote, Fact, Finding, Id, Node, RunRecord, SceneC
 import { newId, nowIso, parseJsonObject, quoteInText } from "../util.ts";
 import { computeState } from "../kernel/state.ts";
 import {
-  DEFAULT_SEVERITY, GUIDE_TEXT, HONORIFIC_END, JUDGE_TEXT, LATIN_ALLOW, META, PARAGRAPH_DIALOGUE_LONE, PARAGRAPH_DIALOGUE_MIN,
+  CONTRAST_PATTERNS, DEFAULT_SEVERITY, EXPLANATORY_PATTERNS, GUIDE_TEXT, HONORIFIC_END, JUDGE_TEXT, LATIN_ALLOW, META, PARAGRAPH_DIALOGUE_LONE, PARAGRAPH_DIALOGUE_MIN,
   PARAGRAPH_NARRATION_MID, PARAGRAPH_NARRATION_MIN, PASSIVE_FIX, PASSIVE_RE, PLAIN_END, REVIEW_RULES, STYLE_NOTE_RULES, TELL_TYPES, TIME_JUMP,
   TRANSLATIONESE,
 } from "./rules-prose.ts";
@@ -58,20 +58,26 @@ export function paragraphShape(text: string) {
 export const isStyleRule = (rule: string) => rule.startsWith("style.");
 
 const QUOTE_RE = /["“][^"“”]*["”]/g;
+const THOUGHT_RE = /(?<![A-Za-z])['‘][^'‘’\n]{1,300}['’](?![A-Za-z])/g;
 function quoteSpans(text: string) {
   return [...text.matchAll(QUOTE_RE)].map((m) => ({ start: m.index!, end: m.index! + m[0].length, inner: m[0].slice(1, -1) }));
+}
+/** 대사(큰따옴표)와 속말(작은따옴표) 구간. 서술 전용 검사에서 건너뛴다 */
+function speechAndThoughtSpans(text: string) {
+  const out = [...quoteSpans(text), ...[...text.matchAll(THOUGHT_RE)].map((m) => ({ start: m.index!, end: m.index! + m[0].length, inner: m[0].slice(1, -1) }))];
+  return out;
 }
 const inSpans = (pos: number, spans: { start: number; end: number }[]) => spans.some((s) => pos >= s.start && pos < s.end);
 function narrationOnly(text: string) {
   let out = text;
-  for (const s of quoteSpans(text)) out = out.slice(0, s.start) + " ".repeat(s.end - s.start) + out.slice(s.end);
+  for (const s of speechAndThoughtSpans(text)) out = out.slice(0, s.start) + " ".repeat(s.end - s.start) + out.slice(s.end);
   return out;
 }
 
 type Raw = Omit<Finding, "id" | "source" | "severity">;
 
 function regexHits(text: string, rule: string, sub: string, re: RegExp, message: string, opts: { skipQuotes?: boolean } = {}): Raw[] {
-  const spans = opts.skipQuotes ? quoteSpans(text) : [];
+  const spans = opts.skipQuotes ? speechAndThoughtSpans(text) : [];
   const out: Raw[] = [];
   for (const m of text.matchAll(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`))) {
     if (opts.skipQuotes && inSpans(m.index!, spans)) continue;
@@ -119,18 +125,24 @@ export function runChecks(input: CheckInput): Finding[] {
     }
   }
 
-  // 이중 피동
+  // 이중 피동 (대사·속말 제외)
+  const skipSpans = speechAndThoughtSpans(text);
   for (const m of text.matchAll(PASSIVE_RE)) {
+    if (inSpans(m.index!, skipSpans)) continue;
     const fix = PASSIVE_FIX[m[0]];
     raws.push({ rule: "style.passive", sub: "이중 피동", quote: m[0], message: `이중 피동: ${m[0]}`, fix: fix ? { replace: fix } : undefined });
   }
-  raws.push(...regexHits(text, "style.passive.loose", "-지게 되다", /[가-힣]*[가-힣](?<!가)지게\s?되/g, "'-지게 되다' 피동"));
+  raws.push(...regexHits(text, "style.passive.loose", "-지게 되다", /(?:되어|보여|쓰여|놓여|열려|닫혀|불려|잊혀|느껴|여겨|만들어|이루어|알려|전해|밝혀)지게\s?되/g, "'-지게 되다' 피동", { skipQuotes: true }));
 
-  for (const [sub, re] of TRANSLATIONESE) raws.push(...regexHits(text, "style.translationese", sub, re, `번역투: ${sub}`));
+  for (const [sub, re] of TRANSLATIONESE) raws.push(...regexHits(text, "style.translationese", sub, re, `번역투: ${sub}`, { skipQuotes: true }));
 
-  // 대명사 밀도
+  // AI 문체 대비·요약 구문과 설명형 종결 (서술에서만 본다)
+  for (const [sub, re] of CONTRAST_PATTERNS) raws.push(...regexHits(text, "style.contrast", sub, re, `대비·요약 구문: ${sub}`, { skipQuotes: true }));
+  for (const [sub, re] of EXPLANATORY_PATTERNS) raws.push(...regexHits(text, "style.explanatory", sub, re, `설명형 종결: ${sub}`, { skipQuotes: true }));
+
+  // 대명사 밀도 ('그만' 부사 오탐 제외, '그녀'는 번역투에서 이미 집계하므로 이중 집계 방지)
   const words = narr.split(/\s+/).filter((w) => /[가-힣]/.test(w)).length;
-  const pron = [...narr.matchAll(/(?<![가-힣])(?:그녀|그들|그)(?:는|가|를|의|에게|도|와|만)(?![가-힣])/g)];
+  const pron = [...narr.matchAll(/(?<![가-힣])(?:그들(?:는|가|를|의|에게|도|와|만)|그(?:는|가|를|의|에게|도|와))(?![가-힣])/g)];
   if (words && (pron.length / words) * 100 > 3)
     raws.push({ rule: "style.pronoun", sub: "대명사 밀도", quote: pron[0]?.[0], message: `대명사 밀도 100어절당 ${((pron.length / words) * 100).toFixed(1)}` });
 
@@ -229,7 +241,7 @@ export interface Evaluated {
   findings: Finding[];
 }
 
-async function review(ctx: Ctx, caller: Caller, contract: SceneContract, facts: Fact[], ev: { work: string; stripped: Stripped }): Promise<{ findings: Finding[]; callId: string; ok: boolean; dropped: number }> {
+export async function reviewDraft(ctx: Ctx, caller: Caller, contract: SceneContract, facts: Fact[], ev: { work: string; stripped: Stripped }): Promise<{ findings: Finding[]; callId: string; ok: boolean; dropped: number }> {
   const asm = reviewMessages(ctx, contract, facts, ev.work);
   const r = await caller.call("review", "review", asm);
   const raw = parseJsonObject<{
@@ -296,7 +308,7 @@ async function review(ctx: Ctx, caller: Caller, contract: SceneContract, facts: 
   return { findings: out, callId: r.callId, ok: true, dropped };
 }
 
-function codeCheck(ctx: Ctx, contract: SceneContract, work: string, finish: "complete" | "incomplete"): { stripped: Stripped; findings: Finding[] } {
+export function codeCheck(ctx: Ctx, contract: SceneContract, work: string, finish: "complete" | "incomplete"): { stripped: Stripped; findings: Finding[] } {
   const names = buildNameMap([...ctx.view.entities.values()]);
   const resolve = (n: string) => names.get(n);
   const stripped = stripTags(work, resolve);
@@ -314,9 +326,9 @@ function codeCheck(ctx: Ctx, contract: SceneContract, work: string, finish: "com
     finish,
     overrides: ctx.work.config.rules,
   });
-  // 시간 도약 (soft): 계약이 시간 흐름을 정하지 않았는데 본문이 날짜를 건너뛴다
+  // 시간 도약 (soft): 계약이 시간 흐름을 정하지 않았는데 서술 본문이 날짜를 건너뛴다 (대사 속 미래 언급은 제외)
   if (contract.time?.relation !== "later" && ctx.work.config.rules["time.jump"] !== "off") {
-    const m = stripped.text.match(TIME_JUMP);
+    const m = narrationOnly(stripped.text).match(TIME_JUMP);
     if (m) findings.push({ id: newId("fd"), source: "code", rule: "time.jump", severity: "soft", quote: m[0], message: `계약에 없는 시간 도약: '${m[0]}'` });
   }
   // 모듈이 끼운 검사
@@ -336,13 +348,15 @@ export async function checkAndRepair(
   mode: { replan?: boolean } = {},
 ): Promise<{ first: Evaluated; final: Evaluated; replan?: Finding[] }> {
   const facts = base.facts ?? [];
-  let repairCalls = ctx.work.config.limits.repairCalls;
+  // 사실·계약 수리 횟수와 문체 전용 수리 횟수를 분리해, 문체 hard가 3단 재생성을 막지 않게 한다
+  let factRepairCalls = ctx.work.config.limits.repairCalls;
+  let styleRepairCalls = Math.min(2, ctx.work.config.limits.repairCalls);
 
   const full = async (work: string, finish: "complete" | "incomplete"): Promise<Evaluated> => {
     const started = nowIso();
     const c = codeCheck(ctx, contract, work, finish);
     step({ stage: "check", unit: contract.id, status: "done", output: output({ kind: "findings", findings: c.findings }), calls: [], started });
-    const r = await review(ctx, caller, contract, facts, { work, stripped: c.stripped });
+    const r = await reviewDraft(ctx, caller, contract, facts, { work, stripped: c.stripped });
     if (!r.ok) opts.log("  검수 응답의 JSON을 읽지 못했습니다. 검수 없이 진행합니다");
     else if (r.dropped) opts.log(`  검수 지적 ${r.dropped}건을 인용·근거 검증에서 버렸습니다`);
     step({
@@ -397,9 +411,17 @@ export async function checkAndRepair(
       if (!byPara.has(idx)) byPara.set(idx, []);
       byPara.get(idx)!.push(f);
     }
-    for (const [idx, fs] of byPara) {
-      if (repairCalls <= 0) break;
-      repairCalls--;
+    // 사실·계약 hard가 든 문단을 먼저 수리하고, 문체 전용 문단은 별도 횟수로 돌린다
+    const ordered = [...byPara.entries()].sort((a, b) => Number(a[1].every((f) => isStyleRule(f.rule))) - Number(b[1].every((f) => isStyleRule(f.rule))));
+    for (const [idx, fs] of ordered) {
+      const styleOnly = fs.every((f) => isStyleRule(f.rule));
+      if (styleOnly) {
+        if (styleRepairCalls <= 0) continue;
+        styleRepairCalls--;
+      } else {
+        if (factRepairCalls <= 0) continue;
+        factRepairCalls--;
+      }
       const asm = extend(base, [
         { role: "assistant", content: ev.work },
         { role: "user", content: rewriteTask(paras[idx]!, fs.map((f) => `${f.message}${f.quote ? ` ("${f.quote}")` : ""}`), { prev: paras[idx - 1], next: paras[idx + 1] }) },
@@ -424,8 +446,8 @@ export async function checkAndRepair(
 
   // 3단 전체 재생성: 문체가 아닌 hard가 남았을 때 한 번 (문체 규칙은 2단까지, 7부 6절)
   const blocking = hardOf(ev).filter((f) => !isStyleRule(f.rule));
-  if (blocking.length && repairCalls > 0) {
-    repairCalls--;
+  if (blocking.length && factRepairCalls > 0) {
+    factRepairCalls--;
     opts.log(`  [수리 3단] 전체 재생성 (${blocking.map((f) => f.rule).join(", ")})`);
     const regen = writeMessages(ctx, contract, { avoid: blocking.map((f) => f.message) });
     const r = await caller.call("write", "regenerate", regen);
@@ -459,43 +481,87 @@ export function countNote(node: Id, run: string, findings: Finding[], chars: num
   return { kind: "counts", node, run, chars, counts, terms };
 }
 
+const isStructuralGuide = (k: string) =>
+  k.startsWith("style.paragraph/") || k.startsWith("style.tell/") || k.startsWith("style.repeat/");
+
+const BANNED_GUIDE_TEXT =
+  "상투적 신체 반응이나 관용 묘사 대신, 지금 장면의 상황에 맞는 구체적인 동작과 감각으로 감정을 드러낸다.";
+
 export function styleGuides(ctx: Ctx): string[] {
   const cfg = ctx.work.config.style;
-  if (!cfg.enabled) return [];
+  if (!cfg.enabled || cfg.maxGuides <= 0) return [];
   const byNode = new Map<Id, CountNote>();
   for (const n of ctx.work.countNotes()) byNode.set(n.node, n);
   const recorded = ctx.path.map((n) => byNode.get(n.id)).filter((x): x is CountNote => !!x);
   const on = new Map<string, number>();
-  const terms = new Map<string, Set<string>>();
+
   for (let i = 0; i < recorded.length; i++) {
     const win = recorded.slice(Math.max(0, i - cfg.window + 1), i + 1);
-    const keys = new Set(win.flatMap((n) => Object.keys(n.counts)));
+    const winChars = win.reduce((s, n) => s + (n.chars > 0 ? n.chars : 0), 0);
+    const keys = new Set([...on.keys(), ...win.flatMap((n) => Object.keys(n.counts))]);
     for (const k of keys) {
       const sum = win.reduce((s, n) => s + (n.counts[k] ?? 0), 0);
-      if (sum >= cfg.threshold) on.set(k, sum);
+      const structural = isStructuralGuide(k);
+      // 낱말 규칙은 1,000자당 빈도로 정규화해 긴 장면 편향을 막는다
+      const score = structural || winChars <= 0 ? sum : (sum / Math.max(winChars, 500)) * 1000;
+      const hit = structural || winChars <= 0 ? sum >= cfg.threshold : sum >= cfg.threshold && score >= 1;
+      if (hit || on.has(k)) on.set(k, score);
     }
     for (const k of [...on.keys()]) {
       const tail = recorded.slice(Math.max(0, i - cfg.offAfter + 1), i + 1);
       if (tail.length >= cfg.offAfter && tail.every((n) => !n.counts[k])) on.delete(k);
     }
-    for (const [k, list] of Object.entries(recorded[i]!.terms ?? {})) for (const t of list) {
-      if (!terms.has(k)) terms.set(k, new Set());
-      terms.get(k)!.add(t);
-    }
   }
-  const sorted = [...on.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, cfg.maxGuides);
-  const out = sorted.map(([k]) => {
-    if (k.startsWith("style.banned")) return `다음 표현을 쓰지 않는다: ${[...(terms.get(k) ?? [])].slice(0, 8).join(", ")}`;
-    return GUIDE_TEXT[k] ?? `문체 지적이 되풀이되었다: ${k}`;
-  });
+
+  const renderKey = (k: string): string | undefined => {
+    // 금지어를 집필 프롬프트에 직접 나열하면 각인 역효과가 나므로 긍정형 대안 지침으로 바꾼다
+    if (k.startsWith("style.banned")) return BANNED_GUIDE_TEXT;
+    return GUIDE_TEXT[k];
+  };
+
+  const sortEntries = (list: [string, number][]) =>
+    list
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([k]) => renderKey(k))
+      .filter((x): x is string => !!x);
+
+  const structPool = sortEntries([...on.entries()].filter(([k]) => isStructuralGuide(k)));
+  const lexPool = sortEntries([...on.entries()].filter(([k]) => !isStructuralGuide(k)));
+
   // 경로에서 가장 최근에 닫힌 챕터의 문체 판정 (7부 7.5절 → 9절). 본문 노드로 맞춘다 (편집 뒤 다시 붙은 경로 포함)
   const onPath = new Set(ctx.path.map((n) => n.sameAs ?? n.id));
   const judge = ctx.work.judgeNotes().filter((j) => onPath.has(j.node)).pop();
+  const judgePool: string[] = [];
   for (const f of judge?.findings ?? []) {
-    if (out.length >= cfg.maxGuides) break;
-    const label = JUDGE_TEXT[f.rule] ?? f.message;
-    if (!out.includes(label)) out.push(label);
+    const base = JUDGE_TEXT[f.rule] ?? f.message;
+    const label = f.message && f.message !== f.rule && f.message !== base ? `${base} (지난 장 지적: ${f.message})` : base;
+    if (!judgePool.includes(label)) judgePool.push(label);
   }
+
+  // 구조 지침과 낱말 지침에 슬롯을 나눠 배정한다 (낱말 횟수가 구조 지침과 챕터 판정을 밀어내지 않게)
+  const out: string[] = [];
+  const pushUnique = (list: string[], limit: number) => {
+    let added = 0;
+    for (const item of list) {
+      if (out.length >= cfg.maxGuides || added >= limit) break;
+      if (out.includes(item)) continue;
+      out.push(item);
+      added++;
+    }
+  };
+
+  const reserveJudge = judgePool.length > 0 && cfg.maxGuides >= 2 ? 1 : 0;
+  const avail = cfg.maxGuides - reserveJudge;
+  const structMax = Math.ceil(avail / 2);
+  const lexMax = Math.floor(avail / 2);
+
+  pushUnique(structPool, structMax);
+  pushUnique(lexPool, lexMax);
+  if (reserveJudge) pushUnique(judgePool, reserveJudge);
+  // 남은 슬롯이 있으면 구조 → 판정 → 낱말 순으로 채운다
+  pushUnique(structPool, cfg.maxGuides);
+  pushUnique(judgePool, cfg.maxGuides);
+  pushUnique(lexPool, cfg.maxGuides);
   return out;
 }
 

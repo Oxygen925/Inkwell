@@ -104,16 +104,27 @@ export function buildOps(
   const names = buildNameMap([...view.entities.values()]);
   const op = (o: OpInput) => ops.push({ opId: newId("op"), ...o } as Op);
   const review = (reason: ReviewReason) => ({ route: "review" as const, reason });
+  const quoteRanges =
+    node.speech?.length
+      ? node.speech.map((s) => ({ start: s.start, end: s.end, speaker: s.speaker }))
+      : [...body.matchAll(/["“][^"“”]*["”]/g)].map((m) => ({ start: m.index!, end: m.index! + m[0].length, speaker: undefined as Id | undefined }));
+  const locateQuote = (q: string): number => {
+    const trimmed = q.trim();
+    if (!trimmed) return -1;
+    const exact = body.indexOf(trimmed);
+    if (exact >= 0) return exact;
+    return body.indexOf(trimmed.slice(0, 12));
+  };
   const inDialogue = (q: string) => {
-    const at = body.indexOf(q.trim().slice(0, 12));
+    const at = locateQuote(q);
     if (at < 0) return false;
-    return ((body.slice(0, at).match(/["“”]/g) ?? []).length % 2) === 1;
+    return quoteRanges.some((r) => r.start <= at && at < r.end);
   };
   /** 화자 표식에서 인용이 든 대사의 화자 */
   const speakerAt = (q: string): Id | undefined => {
-    const at = body.indexOf(q.trim().slice(0, 12));
+    const at = locateQuote(q);
     if (at < 0) return undefined;
-    return node.speech?.find((s) => s.start <= at && at < s.end)?.speaker;
+    return quoteRanges.find((r) => r.start <= at && at < r.end)?.speaker;
   };
   const okQuote = (q: string | undefined | null) => !!q && quoteInText(q, body);
 

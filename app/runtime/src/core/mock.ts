@@ -85,6 +85,15 @@ function reply(task: string, req: GenerateRequest): string {
       const para = last.match(/# 고칠 문단\n([\s\S]*?)\n\n# 문제/)?.[1] ?? "";
       return para.replace(/심장이 쿵쾅거렸다/g, "가슴이 뛰었다").replace(/보여졌다/g, "보였다");
     }
+    case "polish": {
+      const last = req.messages[req.messages.length - 1]?.content ?? "";
+      const draft = last.match(/# 초안\n([\s\S]*?)\n\n# 과업/)?.[1] ?? "";
+      return draft
+        .replace(/심장이 쿵쾅거렸다/g, "숨이 가빠졌다")
+        .replace(/보여졌다/g, "보였다")
+        .replace(/입꼬리가 올라갔다/g, "웃음이 번졌다")
+        .replace(/인 셈이었다/g, "이었다");
+    }
     case "extract":
       return JSON.stringify({
         entities: [],

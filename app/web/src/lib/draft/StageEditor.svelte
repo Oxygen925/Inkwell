@@ -180,7 +180,7 @@
 				{#if onredo}<ItemTools key="examples:{i}" bind:keep onredo={redo} disabled={!tools} {busyKeys} />{/if}
 				<button class="x" {disabled} onclick={() => drop(style.examples, "examples", i)}>빼기</button>
 			</div>
-			<Texts bind:items={ex.scenes} label="장면" rows={4} {disabled} />
+			{#if ex.scenes.length}<Texts bind:items={ex.scenes} label="장면" rows={4} {disabled} />{/if}
 			<Texts bind:items={ex.lines} label="대사" {disabled} />
 		</div>
 	{/each}
