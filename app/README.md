@@ -59,7 +59,7 @@ runtime/test/
 ## 실행
 
 ```powershell
-cd C:\Claude_code\Risu\app\web; bun install; bun run build
+cd app/web; bun install; bun run build
 cd ..\runtime; bun install; bun run start      # http://127.0.0.1:8787
 ```
 
@@ -68,7 +68,7 @@ cd ..\runtime; bun install; bun run start      # http://127.0.0.1:8787
 - CLI: `bun run cli scene lighthouse --count 2` (서버가 그 작품을 열고 있으면 잠금 때문에 열리지 않는다)
 - 테스트: `cd runtime; bun test` / 검사: `bunx tsc --noEmit`, `cd web; bun run check`
 
-LLM 자격 증명은 lab과 같은 곳(`~/.config/risu-harness`)을 런타임 프로세스만 읽는다. 화면으로는 보내지 않는다. SIWC 플랜 한도(429)를 만나면 재시도하지 않고 `backend-limit`으로 멈춘다.
+LLM 자격 증명은 `~/.config/inkwell`(기존 `~/.config/risu-harness`가 있으면 자동 폴백)을 런타임 프로세스만 읽는다. 화면으로는 보내지 않는다. SIWC 플랜 한도(429)를 만나면 재시도하지 않고 `backend-limit`으로 멈춘다.
 
 ## 화면
 

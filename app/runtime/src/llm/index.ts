@@ -18,6 +18,6 @@ export function createBackend(name: BackendName): LLMBackend {
     id: "openrouter",
     baseURL: process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1",
     apiKey,
-    extraHeaders: { "X-Title": "Risu Harness Lab" },
+    extraHeaders: { "X-Title": "Inkwell" },
   });
 }

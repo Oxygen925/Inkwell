@@ -2,7 +2,7 @@
 // AI 문체(설명조, 대비 구문 남발, 상투적 신체 반응, 번역투, 단조로운 문단 리듬)만 다듬는다.
 // 안전 검사(완결성, 길이 비율, 화자 표식 보존, hard 코드 검출 비증가)를 통과할 때만 적용한다.
 
-import type { Assembled, Ctx } from "../assemble/assemble.ts";
+import { type Assembled, type Ctx, history, historyTail } from "../assemble/assemble.ts";
 import type { RunOptions, Step } from "../kernel/module.ts";
 import type { Caller } from "../llm.ts";
 import type { Fact, Finding, SceneContract } from "../types.ts";
@@ -19,6 +19,7 @@ export function polishMessages(ctx: Ctx, contract: SceneContract, draftWithTags:
     voicePreset(ctx.voicePreset ?? ctx.work.config.style.voicePreset)?.sample ||
     voicePreset("plain")?.sample ||
     "";
+  const prevTail = historyTail(history(ctx).text);
   const styleFindings = findings
     .filter((f) => f.rule.startsWith("style."))
     .slice(0, 14)
@@ -27,22 +28,27 @@ export function polishMessages(ctx: Ctx, contract: SceneContract, draftWithTags:
   const sys = `너는 한국어 소설 전문 퇴고·윤문가다.
 초안의 사건 순서, 인물, 사실, 고유명사·숫자·단서, 대사의 핵심 의미, 화자 표식([[화자>청자]])을 그대로 보존하면서 문장 호흡과 문단 리듬만 자연스러운 한국어 산문으로 다듬는다.
 - 새로운 사건, 새 정보, 새 인물을 덧붙이거나 기존 사건·단서를 빼지 않는다.
+- '바로 앞 장면의 끝'은 연결 참고용일 뿐이며 출력 본문에 포함하지 않는다.
 - 화자 표식([[화자>청자]])의 개수와 순서를 빠짐없이 유지한다. 서술과 대사를 한 문단에 합칠 때도 대사 여는 따옴표 바로 앞에 표식을 그대로 둔다.
-- 제목, 설명, 메모 없이 다듬은 본문만 출력한다.`;
+- 제목, 설명, 메모 없이 다듬은 초안 본문만 출력한다.`;
 
   const taskLines = [
     "위 초안을 퇴고해 본문만 낸다.",
     styleFindings.length
       ? "1. 위 '이번 초안에서 잡힌 문체 문제'를 모두 우선 해결한다. 특히 대사 단독 문단이 이어지면 행동·관찰과 대사를 한 문단에 자연스럽게 합치고, 서술 문단 길이가 고르면 한 문장짜리 짧은 문단과 긴 문단을 섞는다."
       : "1. 문체 예문의 어조·문장 호흡·문단 리듬에 맞춰 단조로운 문단과 어색한 문장만 담백하게 다듬는다.",
-    "2. '그녀' 같은 번역투 대명사는 인물 이름이나 주어 생략으로 자연스럽게 바꾼다.",
-    `3. 사건 순서·사실·고유명사·숫자·단서·시점(시점 인물: ${contract.pov ? (ctx.view.entities.get(contract.pov)?.name ?? contract.pov) : "초안 그대로"})·대사의 화자 표식([[화자>청자]]) 개수와 순서는 그대로 유지한다.`,
-  ];
+    prevTail
+      ? "2. '바로 앞 장면의 끝'에서 초안 첫 문장이 자연스럽게 이어지게 다듬는다. 첫 문장이 앞 장면 마지막 문장의 이미지·어휘를 되풀이하거나 새 작품을 시작하듯 배경을 다시 깔면 매끄럽게 고친다."
+      : "2. '그녀' 같은 번역투 대명사는 인물 이름이나 주어 생략으로 자연스럽게 바꾼다.",
+    prevTail ? "3. '그녀' 같은 번역투 대명사는 인물 이름이나 주어 생략으로 자연스럽게 바꾼다." : "",
+    `${prevTail ? "4" : "3"}. 사건 순서·사실·고유명사·숫자·단서·시점(시점 인물: ${contract.pov ? (ctx.view.entities.get(contract.pov)?.name ?? contract.pov) : "초안 그대로"})·대사의 화자 표식([[화자>청자]]) 개수와 순서는 그대로 유지한다.`,
+  ].filter(Boolean);
 
   const user = [
     voiceSample ? `# 문체 예문 (이 어조, 문장 호흡, 문단 구성 리듬에 맞춘다)\n${voiceSample}` : "",
     ctx.bible.instructions.trim() ? `# 작품 공통 지시\n${ctx.bible.instructions.trim()}` : "",
     styleFindings.length ? `# 이번 초안에서 잡힌 문체 문제 (우선 고친다)\n${styleFindings.join("\n")}` : "",
+    prevTail ? `# 바로 앞 장면의 끝 (읽기 전용 — 연결 참고용, 출력에 포함하지 않는다)\n${prevTail}` : "",
     `# 초안\n${draftWithTags}`,
     `# 과업\n과업: polish\n${taskLines.join("\n")}`,
   ]

@@ -21,7 +21,7 @@ cd app/web; bun install; bun run build
 cd ../runtime; bun install; bun run start   # http://127.0.0.1:8787
 ```
 
-모델은 ChatGPT 플랜 로그인(SIWC)이나 OpenRouter(환경 변수 `OPENROUTER_API_KEY`)를 씁니다. SIWC 자격 증명은 `~/.config/risu-harness`에만 저장하고, 저장소와 화면에는 두지 않습니다. 모델 없이 보려면 실행 탭에서 `mock`을 고르세요.
+모델은 ChatGPT 플랜 로그인(SIWC)이나 OpenRouter(환경 변수 `OPENROUTER_API_KEY`)를 씁니다. SIWC 자격 증명은 `~/.config/inkwell`에만 저장하고, 저장소와 화면에는 두지 않습니다. 모델 없이 보려면 실행 탭에서 `mock`을 고르세요.
 
 서버는 `127.0.0.1`에서만 열립니다.
 

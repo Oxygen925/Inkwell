@@ -256,6 +256,21 @@ export function history(ctx: Ctx): { text: string; node?: Node } {
   return { text: reAddTags(last.body!, last.speech), node: last };
 }
 
+/** 직전 장면의 마지막 1~2문단(끝부분 앵커). 응답 직전과 퇴고에 실어 재오프닝·문장 중복을 막는다 */
+export function historyTail(text: string, maxChars = 420): string {
+  const paras = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  if (!paras.length) return "";
+  const picked: string[] = [];
+  let len = 0;
+  for (let i = paras.length - 1; i >= 0 && picked.length < 2; i--) {
+    const p = paras[i]!;
+    if (picked.length > 0 && len + p.length + 2 > maxChars) break;
+    picked.unshift(p);
+    len += p.length + 2;
+  }
+  return picked.join("\n\n");
+}
+
 export function addressBlock(ctx: Ctx, cast: Id[], numbered?: Record<string, Id>): string {
   const rules = ctx.view.address.filter((a) => cast.includes(a.speaker) && cast.includes(a.listener));
   if (!rules.length) return "";

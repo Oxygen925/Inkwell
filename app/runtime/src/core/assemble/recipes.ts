@@ -4,13 +4,13 @@
 import { styleGuides } from "../style/engine.ts";
 import { WRITING_RULES } from "../style/rules-prose.ts";
 import type { Fact, Id, SceneContract } from "../types.ts";
-import { addressBlock, type Assembled, assemble, type Block, castProfilesBlock, compose, contractBlock, type Ctx, defineRecipe, factLine, history, staticBlock } from "./assemble.ts";
+import { addressBlock, type Assembled, assemble, type Block, castProfilesBlock, compose, contractBlock, type Ctx, defineRecipe, factLine, history, historyTail, staticBlock } from "./assemble.ts";
 
 /**
  * 집필의 블록 순서. 코어가 만드는 블록과 모듈이 끼우는 블록의 자리를 함께 정한다.
  * 모듈이 끼우는 자리: summaries, scene-facts, mentions, clock, reinforce(장기 기억), threads(플롯)
  */
-const WRITE_ORDER = ["static", "summaries", "history", "cast-profiles", "scene-facts", "mentions", "clock", "threads", "address", "reinforce", "guides", "contract", "original", "avoid", "task"];
+const WRITE_ORDER = ["static", "summaries", "history", "cast-profiles", "scene-facts", "mentions", "clock", "threads", "address", "reinforce", "guides", "contract", "original", "avoid", "prev-tail", "task"];
 defineRecipe("write", WRITE_ORDER);
 
 const TAG_RULE = `대사(큰따옴표)마다 여는 따옴표 바로 앞에 화자 표식을 붙인다. 형식은 [[화자>청자]]이다.
@@ -24,14 +24,20 @@ const TAG_RULE = `대사(큰따옴표)마다 여는 따옴표 바로 앞에 화�
 /** 집필 계열의 공통 메시지 (write, continue, regenerate, rewrite) */
 export function writeMessages(ctx: Ctx, contract: SceneContract, opts: { avoid?: string[]; factor?: number } = {}): Assembled {
   const hist = history(ctx);
+  const tail = hist.text ? historyTail(hist.text) : "";
   const guides = styleGuides(ctx);
-  // 첫 장면은 독자가 이 세계와 인물을 처음 만나는 자리다. 브리핑은 막되, 현장 착지(2~4문장) 뒤 사건으로 들어가게 균형을 잡는다 (2026-12-01)
-  const where = hist.text
-    ? "직전 장면에 바로 이어지게 쓴다."
-    : "이야기의 첫 장면으로 쓴다. 독자는 이 세계와 인물을 처음 만나므로, 첫 문장부터 맥락 없는 대사나 전문 용어로 급발진하지 않는다. 먼저 2~4문장으로 독자가 지금 시간·공간·분위기를 눈앞에 그릴 수 있게 현장에 착지시킨 뒤 사건이나 인물의 등장으로 들어간다. 혼자 서서 신분·출연진을 브리핑하는 도입('오늘부터 ~한다', 명사구 자기소개, 출연진 호명)은 쓰지 않고, 인물의 처지와 필요한 세계 규칙 한두 가지는 사건과 대화 사이사이에 독자가 따라올 수 있는 속도로 자연스럽게 풀어 넣는다.";
+  const rel = contract.time?.relation;
+  // 첫 장면은 현장 착지(2~4문장) 뒤 사건으로 들어가고, 이어지는 장면은 재오프닝·마지막 문장 반복 없이 곧장 다음 호흡으로 잇는다
+  const where = !hist.text
+    ? "이야기의 첫 장면으로 쓴다. 독자는 이 세계와 인물을 처음 만나므로, 첫 문장부터 맥락 없는 대사나 전문 용어로 급발진하지 않는다. 먼저 2~4문장으로 독자가 지금 시간·공간·분위기를 눈앞에 그릴 수 있게 현장에 착지시킨 뒤 사건이나 인물의 등장으로 들어간다. 혼자 서서 신분·출연진을 브리핑하는 도입('오늘부터 ~한다', 명사구 자기소개, 출연진 호명)은 쓰지 않고, 인물의 처지와 필요한 세계 규칙 한두 가지는 사건과 대화 사이사이에 독자가 따라올 수 있는 속도로 자연스럽게 풀어 넣는다."
+    : rel === "later" || rel === "earlier"
+      ? "직전 장면에서 시간이나 장소가 바뀐 이어짐으로 쓴다. 달라진 시간·장소만 한두 문장으로 짧게 짚고 곧장 사건으로 들어가며, 직전 장면에 이미 나온 인물·장소·물건을 처음 보듯 다시 소개하지 않는다."
+      : "위 '직전 장면의 마지막 대목' 바로 다음 호흡에서 이어 쓴다. 새 장면을 처음 여는 것처럼 장소·분위기·인물·물건을 다시 소개하지 말고, 직전 마지막 문장의 동작·이미지·어휘를 첫 문장에서 되풀이하지 않는다. 바로 다음 행동·대사·변화로 곧장 들어간다.";
   const task = ctx.original
     ? `장면 계약대로, 아래 '원래 장면'과 같은 자리에서 같은 사건을 다른 버전으로 쓴다. 원래 장면의 문장을 옮기지 않는다. 원래 장면 뒤에 일어날 일은 쓰지 않는다. ${where}`
-    : `장면 계약대로 다음 장면 하나를 소설 본문으로 쓴다. ${where}`;
+    : hist.text
+      ? `장면 계약대로 이야기의 다음 대목을 소설 본문으로 이어 쓴다. ${where}`
+      : `장면 계약대로 다음 장면 하나를 소설 본문으로 쓴다. ${where}`;
   // 시나리오가 있는 계약은 그 순서로 쓴다. 분량은 시나리오가 정하고, 짧다고 이어 쓰지 않는다 (2026-11-24 사용자 결정)
   const flow = contract.scenario?.length
     ? " 계약의 시나리오 단계를 순서대로 빠짐없이 본문으로 옮기고, 마지막 단계에서 장면을 맺는다. 준비·이동 단계는 간결하게 묶어 넘기고 갈등이나 변화가 드러나는 핵심 단계에 호흡을 싣는다. 시나리오에 없는 큰 사건을 더하지 않으며, 단계 문장을 그대로 옮기지 않는다."
@@ -47,6 +53,7 @@ export function writeMessages(ctx: Ctx, contract: SceneContract, opts: { avoid?:
     { id: "contract", zone: "volatile", role: "user", priority: 10, required: true, text: contractBlock(ctx, contract) },
     { id: "original", zone: "volatile", role: "user", priority: 10, required: true, text: ctx.original ? `# 원래 장면 (같은 자리를 다시 쓴다)\n${ctx.original}` : "" },
     { id: "avoid", zone: "volatile", role: "user", priority: 10, required: true, text: opts.avoid?.length ? `# 피해야 할 것 (앞선 시도에서 나온 문제)\n${opts.avoid.map((a) => `- ${a}`).join("\n")}` : "" },
+    { id: "prev-tail", zone: "volatile", role: "user", priority: 9, text: tail ? `# 직전 장면의 마지막 대목 (여기까지 이미 쓰였다. 바로 다음 호흡에서 이어 쓴다)\n${tail}` : "" },
     { id: "task", zone: "volatile", role: "user", priority: 10, required: true, text: `# 과업\n과업: write\n${task}${flow} 제목, 설명, 메모 없이 본문만 쓴다.\n${TAG_RULE}\n\n${ctx.writingRules ?? WRITING_RULES}` },
   ];
   // 모듈이 끼운 블록이 WRITE_ORDER의 자리에 들어간다. 블록에 실린 사실은 검수가 그대로 받는다

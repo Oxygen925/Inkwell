@@ -1,5 +1,6 @@
 // SIWC 자격 증명과 host ID의 로컬 저장.
-// 위치: ~/.config/risu-harness (Windows는 %USERPROFILE%\.config\risu-harness). RISU_HARNESS_HOME으로 바꿀 수 있다.
+// 위치: ~/.config/inkwell (Windows는 %USERPROFILE%\.config\inkwell). INKWELL_HOME으로 바꿀 수 있다.
+// 기존 ~/.config/risu-harness(또는 RISU_HARNESS_HOME)가 남아 있으면 새 폴더가 없을 때 그대로 이어 쓴다.
 // %APPDATA%를 쓰지 않는 이유: MSIX 패키지 앱(예: Claude 데스크톱)에서 실행된 프로세스는
 // AppData 쓰기가 패키지 전용 위치로 리디렉션되어, 일반 터미널·Tauri 앱과 서로 다른 파일을 보게 된다.
 // 토큰은 이 파일들에만 둔다. 로그·저장소·URL에 넣지 않는다.
@@ -8,11 +9,15 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const APP_NAME = "Risu Harness";
+export const APP_NAME = "Inkwell";
 
 export function homeDir(): string {
+  if (process.env.INKWELL_HOME) return process.env.INKWELL_HOME;
   if (process.env.RISU_HARNESS_HOME) return process.env.RISU_HARNESS_HOME;
-  return join(homedir(), ".config", "risu-harness");
+  const current = join(homedir(), ".config", "inkwell");
+  const legacy = join(homedir(), ".config", "risu-harness");
+  if (!existsSync(current) && existsSync(legacy)) return legacy;
+  return current;
 }
 
 function ensureDir(): string {

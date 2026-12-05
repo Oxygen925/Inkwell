@@ -355,4 +355,47 @@ describe("문체 교정 개선 (우선순위 1~3)", () => {
       cleanup();
     }
   });
+
+  test("장면 전환 연결: 직전 장면 끝 1~2문단이 write task 직전과 polish에 실린다", () => {
+    const { work, cleanup } = tempWork();
+    try {
+      const bible = work.bible();
+      const prevNode = {
+        id: "n_prev",
+        by: "model" as const,
+        body: "첫 번째 문단이다.\n\n두 번째 문단이다.\n\n에다는 문을 닫았다. 오븐 안에서 불꽃이 낮게 일었다.",
+        via: "run" as const,
+        chapter: "ch1",
+        created: new Date().toISOString(),
+      };
+      const ctx = { work, bible, view: computeState(work, bible, [prevNode]), path: [prevNode], summaries: [] };
+      const contract = {
+        id: "c_next",
+        chapter: "ch1",
+        index: 2,
+        gist: "바로 이어지는 장면",
+        cast: [bible.entities[0]!.id],
+        introduces: [],
+        pov: bible.entities[0]!.id,
+        time: { relation: "same" as const },
+        must: [],
+        mustNot: [],
+        length: { target: 1000, max: 2000 },
+        created: new Date().toISOString(),
+      };
+      const wUser = writeMessages(ctx, contract).messages[1]!.content;
+      const tailPos = wUser.indexOf("# 직전 장면의 마지막 대목");
+      const taskPos = wUser.indexOf("# 과업");
+      expect(tailPos).toBeGreaterThan(-1);
+      expect(tailPos).toBeLessThan(taskPos);
+      expect(wUser).toContain("오븐 안에서 불꽃이 낮게 일었다.");
+      expect(wUser).toContain("새 장면을 처음 여는 것처럼");
+
+      const pUser = polishMessages(ctx, contract, "다음 초안이다.", []).messages[1]!.content;
+      expect(pUser).toContain("# 바로 앞 장면의 끝 (읽기 전용");
+      expect(pUser).toContain("오븐 안에서 불꽃이 낮게 일었다.");
+    } finally {
+      cleanup();
+    }
+  });
 });
