@@ -32,6 +32,9 @@ export const DEFAULT_SEVERITY: Record<string, "hard" | "soft" | "off"> = {
   "style.translationese": "soft",
   "style.contrast": "soft",
   "style.explanatory": "soft",
+  "style.simile": "soft",
+  "style.modifier": "soft",
+  "style.rhythm": "soft",
   "style.pronoun": "soft",
   "style.repeat": "soft",
   "style.ending": "soft",
@@ -51,7 +54,8 @@ export const DEFAULT_SEVERITY: Record<string, "hard" | "soft" | "off"> = {
 /** 문체 교정의 입력으로 세는 규칙 (7부 3.2절. style.ending은 사용자 결정으로 뺀다) */
 export const STYLE_NOTE_RULES = new Set([
   "style.banned.author", "style.banned.default", "style.passive", "style.passive.loose",
-  "style.translationese", "style.contrast", "style.explanatory", "style.pronoun", "style.repeat", "style.paragraph",
+  "style.translationese", "style.contrast", "style.explanatory", "style.simile", "style.modifier", "style.rhythm",
+  "style.pronoun", "style.repeat", "style.paragraph",
 ]);
 
 /** 문단 구성 기준값 (2026-11-16 사용자 승인) */
@@ -59,6 +63,15 @@ export const PARAGRAPH_DIALOGUE_MIN = 6; // 대사가 든 문단이 이만큼은
 export const PARAGRAPH_DIALOGUE_LONE = 0.85; // 그중 대사만 있는 문단의 비율
 export const PARAGRAPH_NARRATION_MIN = 8; // 서술 문단이 이만큼은 있어야 본다
 export const PARAGRAPH_NARRATION_MID = 0.8; // 그중 2~4문장 문단의 비율
+
+/** 문장 길이 분산(Burstiness) 및 직유 밀도 기준값 */
+export const BURSTINESS_MIN_SENTS = 10; // 서술 문장이 이만큼은 있어야 길이 분산을 잰다
+export const BURSTINESS_LOW_CV = 0.3; // 표준편차 / 평균이 이보다 낮으면 문장 길이가 지나치게 평탄하다
+export const SIMILE_MIN_WORDS = 60; // 직유 밀도를 재기 위한 최소 서술 어절 수
+export const SIMILE_MIN_HITS = 3; // 직유 과다로 잡기 위한 최소 출현 횟수
+export const SIMILE_PER_100_WORDS = 2.2; // 100어절당 직유 출현 상한
+export const LONG_MODIFIER_CHARS = 90; // 과도한 장문·쉼표 판정 최소 문장 길이
+export const LONG_MODIFIER_COMMAS = 4; // 과도한 장문·쉼표 판정 최소 쉼표 개수
 
 // 이중 피동 (실험 2의 R2를 확정 패턴과 느슨한 패턴으로 나눔)
 export const PASSIVE_RE = /(?:되어|잊혀|보여|쓰여|놓여|불려|열려|닫혀|짜여|나뉘어|갈려|읽혀|믿겨|씌어)(?:지|져|졌|진|질)|돼(?:져|졌|진|질)/g;
@@ -92,6 +105,7 @@ export const TRANSLATIONESE: [string, RegExp][] = [
 /** AI 문체 특유의 대비·요약 구문 (서술에서만 본다) */
 export const CONTRAST_PATTERNS: [string, RegExp][] = [
   ["~가 아니라 ~였다", /[가-힣]+(?:이|가)\s?아니라\s[^.!?\n]{1,35}(?:였|이었)다/g],
+  ["~가 아닌 ~였다", /[가-힣]+(?:이|가)\s?아닌\s[^.!?\n]{1,30}(?:였|이었)다/g],
   ["~라기보다는", /[가-힣]+(?:이)?라기보다는/g],
   ["문제는/중요한 건 ~였다", /(?:문제는|중요한\s?건|달라진\s?건|분명한\s?건)\s[^.!?\n]{1,35}(?:였|이었)다/g],
 ];
@@ -103,6 +117,12 @@ export const EXPLANATORY_PATTERNS: [string, RegExp][] = [
   ["~일 뿐이었다", /(?:일|것일)\s?뿐이었/g],
   ["~에 불과했다", /에\s?불과했/g],
 ];
+
+/** 장면 끝의 억지 여운·예고형 결말 (마지막 서술 문장에서만 본다) */
+export const CLICHE_ENDING_RE = /(?:시작에\s?불과했|시작이었다|서막이었다|전조였다|예감했|알지\s?못했|모르고\s?있었|기다리고\s?있었|바뀌려\s?하고\s?있었|달라질\s?것이었)다[.!?…]*$/;
+
+/** 과도한 직유 표지 (서술에서만 밀도를 잰다) */
+export const SIMILE_RE = /(?:마치\s|(?<=[가-힣])처럼(?![가-힣])|(?<=[가-힣])(?:인|한|는|은|을)\s?(?:듯한|듯이|듯했다|듯싶|양(?![가-힣])))/g;
 
 export const META: [string, RegExp][] = [
   ["생각 태그", /<(think|thinking|thought|reasoning)>[\s\S]*?<\/\1>|<\/?(?:think|thinking|thought|reasoning)>/gi],
@@ -140,12 +160,17 @@ export const GUIDE_TEXT: Record<string, string> = {
   "style.translationese/~지 않을 수 없었다": "이중 부정 대신 인물의 선택이나 반응을 긍정형 동사로 바로 쓴다.",
   "style.translationese/~에 있어서": "'~에 있어서'를 빼고 '~에서', '~에는' 같은 자연스러운 조사로 쓴다.",
   "style.contrast/~가 아니라 ~였다": "대비 구문 대신 실제로 일어난 사실과 상태를 바로 서술한다.",
+  "style.contrast/~가 아닌 ~였다": "부정 대비 대신 지금 눈앞에 있는 상태나 감정을 직접 드러낸다.",
   "style.contrast/~라기보다는": "완곡한 대비 대신 인물의 구체적인 행동과 태도로 보여 준다.",
   "style.contrast/문제는/중요한 건 ~였다": "요약형 문장 대신 장면 속 사건과 대사로 핵심을 드러낸다.",
   "style.explanatory/~인 셈이었다": "정리하는 어미 대신 일어난 사실 그 자체로 문장을 맺는다.",
   "style.explanatory/~한 것이었다": "설명형 종결 대신 직접 동사로 깔끔하게 끝맺는다.",
   "style.explanatory/~일 뿐이었다": "단정·요약 어미 대신 구체적인 상태나 행동으로 보여 준다.",
   "style.explanatory/~에 불과했다": "평가형 어미 대신 눈앞의 상황과 감각으로 드러낸다.",
+  "style.explanatory/억지 여운 결말": "장면 끝을 예고나 요약으로 닫지 말고, 인물의 마지막 행동·대사·감각에서 담백하게 끊는다.",
+  "style.simile/직유 과다": "비유나 '~처럼·~듯한' 직유를 줄이고, 사물과 동작을 있는 그대로 묘사한다.",
+  "style.modifier/과도한 장문·쉼표": "쉼표로 길게 이어 붙인 문장을 둘로 나누고, 꾸밈말을 덜어내 주어와 동사가 바로 드러나게 쓴다.",
+  "style.rhythm/문장 길이 평탄": "비슷한 길이의 서술 문장이 이어지지 않게, 열 자 안팎의 짧은 문장과 긴 호흡의 문장을 의식적으로 섞는다.",
   "style.pronoun/대명사 밀도": "'그', '그들' 같은 대명사 대신 인물 이름을 쓰거나 주어를 생략한다.",
   "style.passive/이중 피동": "이중 피동 대신 '된', '보인', '잊힌' 같은 간결한 피동·능동형으로 쓴다.",
   "style.passive.loose/-지게 되다": "'-지게 되다' 대신 직접적인 능동 동사로 쓴다.",

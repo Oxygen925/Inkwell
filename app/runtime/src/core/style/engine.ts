@@ -13,9 +13,10 @@ import type { AddressRule, CountNote, Fact, Finding, Id, Node, RunRecord, SceneC
 import { newId, nowIso, parseJsonObject, quoteInText } from "../util.ts";
 import { computeState } from "../kernel/state.ts";
 import {
-  CONTRAST_PATTERNS, DEFAULT_SEVERITY, EXPLANATORY_PATTERNS, GUIDE_TEXT, HONORIFIC_END, JUDGE_TEXT, LATIN_ALLOW, META, PARAGRAPH_DIALOGUE_LONE, PARAGRAPH_DIALOGUE_MIN,
-  PARAGRAPH_NARRATION_MID, PARAGRAPH_NARRATION_MIN, PASSIVE_FIX, PASSIVE_RE, PLAIN_END, REVIEW_RULES, STYLE_NOTE_RULES, TELL_TYPES, TIME_JUMP,
-  TRANSLATIONESE,
+  BURSTINESS_LOW_CV, BURSTINESS_MIN_SENTS, CLICHE_ENDING_RE, CONTRAST_PATTERNS, DEFAULT_SEVERITY, EXPLANATORY_PATTERNS, GUIDE_TEXT, HONORIFIC_END,
+  JUDGE_TEXT, LATIN_ALLOW, LONG_MODIFIER_CHARS, LONG_MODIFIER_COMMAS, META, PARAGRAPH_DIALOGUE_LONE, PARAGRAPH_DIALOGUE_MIN,
+  PARAGRAPH_NARRATION_MID, PARAGRAPH_NARRATION_MIN, PASSIVE_FIX, PASSIVE_RE, PLAIN_END, REVIEW_RULES, SIMILE_MIN_HITS, SIMILE_MIN_WORDS,
+  SIMILE_PER_100_WORDS, SIMILE_RE, STYLE_NOTE_RULES, TELL_TYPES, TIME_JUMP, TRANSLATIONESE,
 } from "./rules-prose.ts";
 
 // ────────────────────────────────────────── 코드 검사 (7부 3절)
@@ -52,6 +53,29 @@ export function paragraphShape(text: string) {
   if (narration.length >= PARAGRAPH_NARRATION_MIN && midCount / narration.length >= PARAGRAPH_NARRATION_MID)
     findings.push({ sub: "서술 문단 길이 고름", message: `서술 문단 ${narration.length}개 중 ${midCount}개가 2~4문장이다` });
   return { dialogue: dialogue.length, lone: loneCount, narration: narration.length, mid: midCount, findings };
+}
+
+/** 서술 문장 길이 분산(Burstiness)을 잰다. 변동계수(CV = 표준편차 / 평균)가 지나치게 낮으면 평탄한 호흡으로 본다 */
+export function sentenceRhythm(text: string) {
+  const narr = narrationOnly(text);
+  const sents = narr
+    .split(/(?<=[.!?…])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter((s) => (s.match(/[가-힣]/g)?.length ?? 0) >= 2);
+  const lengths = sents.map((s) => s.replace(/\s/g, "").length);
+  const count = lengths.length;
+  const mean = count ? lengths.reduce((a, b) => a + b, 0) / count : 0;
+  const variance = count ? lengths.reduce((a, x) => a + (x - mean) ** 2, 0) / count : 0;
+  const std = Math.sqrt(variance);
+  const cv = mean > 0 ? std / mean : 0;
+  const findings: { sub: string; message: string; quote?: undefined }[] = [];
+  if (count >= BURSTINESS_MIN_SENTS && cv < BURSTINESS_LOW_CV) {
+    findings.push({
+      sub: "문장 길이 평탄",
+      message: `서술 문장 길이가 고르다 (${count}문장, 평균 ${mean.toFixed(0)}자, 변동계수 ${cv.toFixed(2)})`,
+    });
+  }
+  return { count, mean, std, cv, findings };
 }
 
 /** 문체 규칙의 hard는 문단 재작성까지만 간다 (7부 6절) */
@@ -146,6 +170,17 @@ export function runChecks(input: CheckInput): Finding[] {
   if (words && (pron.length / words) * 100 > 3)
     raws.push({ rule: "style.pronoun", sub: "대명사 밀도", quote: pron[0]?.[0], message: `대명사 밀도 100어절당 ${((pron.length / words) * 100).toFixed(1)}` });
 
+  // 직유 과다 밀도 (서술에서만 본다)
+  const similes = [...narr.matchAll(SIMILE_RE)];
+  if (words >= SIMILE_MIN_WORDS && similes.length >= SIMILE_MIN_HITS && (similes.length / words) * 100 > SIMILE_PER_100_WORDS) {
+    raws.push({
+      rule: "style.simile",
+      sub: "직유 과다",
+      quote: similes[0]?.[0].trim(),
+      message: `서술 직유 밀도 100어절당 ${((similes.length / words) * 100).toFixed(1)} (${similes.length}회)`,
+    });
+  }
+
   // 최근 본문과의 중복: 6어절 묶음
   const grams = (s: string) => {
     const w = s.split(/\s+/).filter(Boolean);
@@ -162,8 +197,21 @@ export function runChecks(input: CheckInput): Finding[] {
   // 문단 구성 (2026-11-16 사용자 결정. 기준값은 아래 PARAGRAPH_*)
   for (const p of paragraphShape(text).findings) raws.push({ rule: "style.paragraph", ...p });
 
-  // 종결어미 반복 (기록만. 문체 교정에 넣지 않는다)
+  // 문장 길이 분산 (Burstiness)
+  for (const r of sentenceRhythm(text).findings) raws.push({ rule: "style.rhythm", ...r });
+
+  // 서술 문장 단위 검사: 억지 여운 결말, 과도한 장문·쉼표, 종결어미 반복
   const sents = narr.split(/(?<=[.!?…])\s+|\n+/).map((s) => s.trim()).filter((s) => /[가-힣]/.test(s));
+  const lastSent = sents[sents.length - 1];
+  if (lastSent && CLICHE_ENDING_RE.test(lastSent) && !raws.some((r) => r.rule === "style.explanatory" && r.quote && lastSent.includes(r.quote))) {
+    raws.push({ rule: "style.explanatory", sub: "억지 여운 결말", quote: lastSent, message: "장면 끝이 억지 여운·예고형 요약으로 닫혔다" });
+  }
+  for (const s of sents) {
+    const commas = s.match(/,/g)?.length ?? 0;
+    if (s.length >= LONG_MODIFIER_CHARS && commas >= LONG_MODIFIER_COMMAS) {
+      raws.push({ rule: "style.modifier", sub: "과도한 장문·쉼표", quote: s, message: `서술 문장이 길고 쉼표가 많다 (${s.length}자, 쉼표 ${commas}개)` });
+    }
+  }
   let run = 1;
   for (let i = 1; i < sents.length; i++) {
     const a = sents[i - 1]!.match(/(.)다[.!?…]*$/)?.[1];
@@ -482,7 +530,7 @@ export function countNote(node: Id, run: string, findings: Finding[], chars: num
 }
 
 const isStructuralGuide = (k: string) =>
-  k.startsWith("style.paragraph/") || k.startsWith("style.tell/") || k.startsWith("style.repeat/");
+  k.startsWith("style.paragraph/") || k.startsWith("style.rhythm/") || k.startsWith("style.tell/") || k.startsWith("style.repeat/");
 
 const BANNED_GUIDE_TEXT =
   "상투적 신체 반응이나 관용 묘사 대신, 지금 장면의 상황에 맞는 구체적인 동작과 감각으로 감정을 드러낸다.";

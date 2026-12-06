@@ -13,7 +13,7 @@ import { mockScript } from "../mock.ts";
 import { initWork } from "../sample.ts";
 import { Work } from "../store.ts";
 import { writeTextAtomic } from "../util.ts";
-import { codeCheck, runChecks, styleGuides } from "./engine.ts";
+import { codeCheck, runChecks, sentenceRhythm, styleGuides } from "./engine.ts";
 import { polishMessages } from "./polish.ts";
 import { Lab } from "./lab.ts";
 import { DRAFT_WRITING_BASICS } from "./rules-plot.ts";
@@ -397,5 +397,71 @@ describe("문체 교정 개선 (우선순위 1~3)", () => {
     } finally {
       cleanup();
     }
+  });
+
+  test("구조적 AI 패턴: ~가 아닌 ~였다, 직유 과다, 과도한 장문·쉼표, 억지 여운 결말을 서술에서만 잡는다", () => {
+    const text = [
+      "그것은 우연이 아닌 필연이었다.",
+      "마치 얼음처럼 차가운 바람이 창문을 때렸고, 그림자는 유령처럼 벽을 기어올랐으며, 침묵은 칼날처럼 목을 조이는 듯했다.",
+      "복도 끝에서 들려온 발소리는 젖은 돌바닥을 밟으며 느리게 다가왔고, 촛불이 흔들리고, 벽지의 얼룩이 번지고, 문고리가 천천히 돌아가고, 결국 낡은 경첩이 삐걱거리며 어둠 속으로 열렸다.",
+      '"마치 꿈처럼 이상했어. 이건 시작이었다."',
+      "에다는 창문을 닫았다. 하지만 불행은 이제 막 시작되었다는 것을 아직 알지 못했다.",
+    ].join(" ");
+    const filler = Array.from({ length: 12 }, (_, i) => `철수가 ${i + 1}번째 서류를 책상 위에 가지런히 올려놓았다.`).join(" ");
+    const fullText = `${filler} ${text}`;
+    const findings = runChecks({ ...base, text: fullText });
+    expect(findings.some((f) => f.rule === "style.contrast" && f.sub === "~가 아닌 ~였다")).toBe(true);
+    expect(findings.some((f) => f.rule === "style.simile" && f.sub === "직유 과다")).toBe(true);
+    expect(findings.some((f) => f.rule === "style.modifier" && f.sub === "과도한 장문·쉼표")).toBe(true);
+    expect(findings.some((f) => f.rule === "style.explanatory" && f.sub === "억지 여운 결말")).toBe(true);
+
+    // 대사 안에만 있을 때는 잡히지 않아야 한다
+    const dialogueOnly = '"그건 우연이 아닌 필연이었다. 이건 모든 일의 시작이었다."';
+    const dFindings = runChecks({ ...base, text: dialogueOnly });
+    expect(dFindings.filter((f) => f.rule === "style.contrast" || f.rule === "style.explanatory")).toHaveLength(0);
+  });
+
+  test("문장 길이 분산(Burstiness): 평탄한 서술은 잡고 완급 있는 서술은 통과시킨다", () => {
+    // 12문장이 모두 비슷한 길이(20~24자)
+    const flat = [
+      "에다는 낡은 창문을 천천히 열어젖혔다.",
+      "차가운 새벽 공기가 방안으로 밀려들었다.",
+      "골목 아래에서는 수레 바퀴가 굴러갔다.",
+      "요한은 식탁 위 주전자를 조용히 들었다.",
+      "미지근한 찻물이 찻잔 바닥을 적시었다.",
+      "벽시계 바늘은 여섯 시를 지나고 있었다.",
+      "오븐 안에서는 아직 온기가 남아 있었다.",
+      "에다는 앞치마 끈을 단단히 묶어 올렸다.",
+      "문 밖에서 누군가 계단을 올라오고 있었다.",
+      "두 사람은 서로의 얼굴을 잠시 바라보았다.",
+      "바닥 널빤지가 발밑에서 가볍게 삐걱였다.",
+      "현관 자물쇠가 둔탁한 소리를 내며 돌았다.",
+    ].join(" ");
+    const flatRes = sentenceRhythm(flat);
+    expect(flatRes.count).toBe(12);
+    expect(flatRes.cv).toBeLessThan(0.3);
+    expect(flatRes.findings).toHaveLength(1);
+    expect(runChecks({ ...base, text: flat }).some((f) => f.rule === "style.rhythm" && f.sub === "문장 길이 평탄")).toBe(true);
+
+    // 짧은 문장과 긴 문장이 섞인 서술
+    const varied = [
+      "문이 열렸다.",
+      "비에 젖은 외투에서 빗물이 뚝뚝 떨어졌고, 흙탕물이 묻은 구두 자국이 현관 나무 바닥을 가로질러 부엌 문턱까지 길게 이어졌다.",
+      "요한이었다.",
+      "에다는 손에 들고 있던 밀가루 자루를 조리대 모서리에 내려놓은 채, 식어 가는 화덕 너머로 그의 젖은 어깨를 한참이나 말없이 바라보았다.",
+      "침묵이 흘렀다.",
+      "바깥 골목에서는 석탄을 실은 화물 마차가 돌바닥을 덜컹거리며 지나갔고, 창유리가 그 진동에 맞춰 작게 떨렸다.",
+      "\"늦었네.\"",
+      "그는 대답하지 않았다.",
+      "외투 주머니에서 구겨진 전보 한 장을 꺼내 식탁 한가운데에 올려놓자, 젖은 종이 귀퉁이가 노란 램프 불빛 아래에서 천천히 말려 올라갔다.",
+      "에다가 한 걸음 다가섰다.",
+      "종이 위에는 검게 번진 잉크 자국 사이로 화물역 북쪽 창고의 번호와 오늘 밤 자정이라는 시각이 삐뚤빼뚤 적혀 있었다.",
+      "숨이 멎었다.",
+    ].join(" ");
+    const variedRes = sentenceRhythm(varied);
+    expect(variedRes.count).toBeGreaterThanOrEqual(10);
+    expect(variedRes.cv).toBeGreaterThanOrEqual(0.3);
+    expect(variedRes.findings).toHaveLength(0);
+    expect(runChecks({ ...base, text: varied }).some((f) => f.rule === "style.rhythm")).toBe(false);
   });
 });
