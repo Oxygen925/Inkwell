@@ -18,13 +18,15 @@ const writeSummaries: BlockProvider = ({ ctx, window }) => {
   return { zone: "slow", role: "user", priority: 3, text: sum.text, fit: fitLines("# 지난 이야기", sumLines), warnings: sum.warnings };
 };
 
+const SCENE_FACTS_HEAD = "# 배경 참고 사실 (설정 충돌 방지용 — 본문에 나열하거나 해설하지 않는다)";
+
 const writeSceneFacts: BlockProvider = ({ ctx, contract, window }) => {
   if (!contract) return undefined;
   const sf = sceneFacts(ctx, contract, window?.id);
   const factLines = sf.facts.map((f) => `- ${factLine(ctx.view, f)}`);
   return {
     zone: "volatile", role: "user", priority: 6, facts: sf.facts,
-    text: factLines.length ? `# 이 장면에 필요한 사실\n${factLines.join("\n")}` : "", fit: fitLines("# 이 장면에 필요한 사실", factLines, true),
+    text: factLines.length ? `${SCENE_FACTS_HEAD}\n${factLines.join("\n")}` : "", fit: fitLines(SCENE_FACTS_HEAD, factLines, true),
   };
 };
 

@@ -15,11 +15,12 @@ export const DEFAULT_BANNED_FILE = resolve(import.meta.dir, "default-banned.txt"
 export const WRITING_RULES = `# 기본 집필 원칙 (우선순위: 작가 지시 > 문체 예문 > 기본 원칙)
 - 문체 기준: 문체 예문의 어조, 문장 호흡, 서술 거리를 따른다.
 - 문장과 호흡: 긴 문장과 짧은 문장을 섞고, 이어지는 동작과 인과는 연결어미('~자', '~는데', '~며')로 자연스럽게 잇는다. 숫자는 아라비아 숫자로 적되 굳어진 말('한두 번', '두 사람')과 서수만 한글로 쓴다.
-- 행동으로 드러내기: 설정과 감정은 해설 대신 인물의 선택, 행동, 대사의 어긋남, 맥락이 읽히는 속생각으로 보여 준다. 인물의 버릇과 예시 대사는 지금 장면과 자연스럽게 맞물릴 때만 활용한다.
+- 행동으로 드러내기: 설정과 감정은 해설 대신 인물의 선택, 행동, 대사의 어긋남, 맥락이 읽히는 속생각으로 보여 준다. 다만 대사마다 동작 지문을 억지로 붙이지 않고 감정·국면이 바뀔 때만 넣으며, 같은 동작·소품은 한 장면에서 되풀이하지 않는다.
+- 대화 이어받기: 대화는 상대가 방금 꺼낸 말·전제·어조를 받아쳐서 이어 간다(되묻기, 반박, 말 끊기, 일부러 빗겨가기). 각자 자기 할 말만 한 줄씩 던지고 서술로 끊지 않으며, 갈등·설득 구간에서는 군더더기 동작 없이 대사 3~5마디를 연달아 주고받는다.
 - 물리적 연속성: 인물의 위치·동선, 소지품 상태, 시간 순서를 장면 안에서 일관되게 지킨다.
 - 완급과 문단 리듬: 탐색·이동은 간결하게 넘기고 갈등이나 변화가 드러나는 핵심 순간에 호흡을 늦춘다. 문단 길이를 다양하게 섞고, 필요할 때 행동·관찰과 대사를 한 문단에 자연스럽게 합친다.
 - 새 정보 중심: 배경·인물 정보는 장면에 필요하거나 달라진 것을 중심으로 드러내고, 장면의 정점은 한두 곳에 집중한다.
-- 자연스러운 한국어: 장르 독자에게 익숙한 보통 말과 능동적 서술을 쓴다.`;
+- 자연스러운 한국어: 장르 독자에게 익숙한 보통 말과 능동적 서술을 쓴다. 대사는 매 문장을 '~요./~다.'로 딱딱하게 끊지 말고 실제 입말처럼 연결어미('~는데', '~거든요', '~잖아요')와 생략으로 자연스럽게 잇는다.`;
 
 // ────────────────────────────────────────── 코드 검사의 규칙 표 (7부 3절)
 
@@ -35,6 +36,7 @@ export const DEFAULT_SEVERITY: Record<string, "hard" | "soft" | "off"> = {
   "style.simile": "soft",
   "style.modifier": "soft",
   "style.rhythm": "soft",
+  "style.action": "soft",
   "style.pronoun": "soft",
   "style.repeat": "soft",
   "style.ending": "soft",
@@ -54,7 +56,7 @@ export const DEFAULT_SEVERITY: Record<string, "hard" | "soft" | "off"> = {
 /** 문체 교정의 입력으로 세는 규칙 (7부 3.2절. style.ending은 사용자 결정으로 뺀다) */
 export const STYLE_NOTE_RULES = new Set([
   "style.banned.author", "style.banned.default", "style.passive", "style.passive.loose",
-  "style.translationese", "style.contrast", "style.explanatory", "style.simile", "style.modifier", "style.rhythm",
+  "style.translationese", "style.contrast", "style.explanatory", "style.simile", "style.modifier", "style.rhythm", "style.action",
   "style.pronoun", "style.repeat", "style.paragraph",
 ]);
 
@@ -72,6 +74,10 @@ export const SIMILE_MIN_HITS = 3; // 직유 과다로 잡기 위한 최소 출�
 export const SIMILE_PER_100_WORDS = 2.2; // 100어절당 직유 출현 상한
 export const LONG_MODIFIER_CHARS = 90; // 과도한 장문·쉼표 판정 최소 문장 길이
 export const LONG_MODIFIER_COMMAS = 4; // 과도한 장문·쉼표 판정 최소 쉼표 개수
+export const BODY_ACTION_MIN_WORDS = 80; // 신체 동작 과밀 판정 최소 서술 어절 수
+export const BODY_ACTION_MIN_HITS = 8; // 신체 동작 과밀 최소 출현 횟수
+export const BODY_ACTION_PER_100_WORDS = 7.5; // 100어절당 신체 동작 어휘 상한
+export const IN_SCENE_REPEAT_MIN = 3; // 한 장면 서술 안에서 같은 2어절 동작·소품 구가 이 횟수 이상 반복되면 지적
 
 // 이중 피동 (실험 2의 R2를 확정 패턴과 느슨한 패턴으로 나눔)
 export const PASSIVE_RE = /(?:되어|잊혀|보여|쓰여|놓여|불려|열려|닫혀|짜여|나뉘어|갈려|읽혀|믿겨|씌어)(?:지|져|졌|진|질)|돼(?:져|졌|진|질)/g;
@@ -124,6 +130,9 @@ export const CLICHE_ENDING_RE = /(?:시작에\s?불과했|시작이었다|서막
 /** 과도한 직유 표지 (서술에서만 밀도를 잰다) */
 export const SIMILE_RE = /(?:마치\s|(?<=[가-힣])처럼(?![가-힣])|(?<=[가-힣])(?:인|한|는|은|을)\s?(?:듯한|듯이|듯했다|듯싶|양(?![가-힣])))/g;
 
+/** 잦은 신체 동작·몸짓 어휘 (서술에서만 밀도를 잰다) */
+export const BODY_ACTION_RE = /(?<![가-힣])(?:손(?:을|이|에|으로|가락|끝|바닥|등|목)?|고개(?:를|가)?|시선(?:을|이)?|눈(?:을|빛|길|꺼풀)|입술(?:을|이)?|어깨(?:를|가)?|턱(?:을|이)?|미간(?:을|이)?|숨(?:을|이)?|무릎(?:을|이)?|몸(?:을|이)?)(?![가-힣])/g;
+
 export const META: [string, RegExp][] = [
   ["생각 태그", /<(think|thinking|thought|reasoning)>[\s\S]*?<\/\1>|<\/?(?:think|thinking|thought|reasoning)>/gi],
   ["메타 머리말", /(?:^|\n)\s*(?:Thoughts?|Reasoning|Analysis|Note|Response)\s*:/gi],
@@ -175,6 +184,8 @@ export const GUIDE_TEXT: Record<string, string> = {
   "style.passive/이중 피동": "이중 피동 대신 '된', '보인', '잊힌' 같은 간결한 피동·능동형으로 쓴다.",
   "style.passive.loose/-지게 되다": "'-지게 되다' 대신 직접적인 능동 동사로 쓴다.",
   "style.repeat/최근 본문 반복": "앞 장면과 겹치는 문장 대신 지금 장면의 새로운 시선과 표현으로 쓴다.",
+  "style.repeat/장면 내 표현 반복": "같은 동작이나 소품 표현을 한 장면에서 되풀이하지 말고, 한 번만 쓰고 나머지는 덜어내거나 다른 행동으로 넘긴다.",
+  "style.action/신체 동작 과밀": "손·고개·시선·입술 같은 잔동작 묘사를 줄이고, 말 자체가 핵심인 구간은 동작 지문 없이 대사로 바로 이어 친다.",
   "style.paragraph/대사 단독 문단": "행동이나 관찰과 대사를 한 문단에 자연스럽게 합치는 비중을 늘린다.",
   "style.tell/강조": "이미 보여 준 단서나 숫자는 한 번만 제시하고, 힘주는 문장은 장면의 정점 한두 곳에 집중한다.",
   "style.tell/정보": "지금 장면에 새로 필요하거나 달라진 배경·정보만 골라 드러낸다.",

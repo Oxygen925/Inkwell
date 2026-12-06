@@ -10,8 +10,14 @@ import { clockOf, knownTo } from "./state.ts";
  */
 export function sceneFacts(ctx: Ctx, contract: SceneContract, windowNode?: NodeId): { facts: Fact[]; dropped: number } {
   const focus = new Set<Id>([...contract.cast, ...(contract.location ? [contract.location] : [])]);
+  const inScene = new Set<Id>([...focus, ...(contract.mentions ?? [])]);
   const per = ctx.work.config.budget.factsPerEntity;
-  let facts = [...ctx.view.facts, ...ctx.view.claims].filter((f) => focus.has(f.subject) || (f.object && focus.has(f.object)) || f.always);
+  let facts = [...ctx.view.facts, ...ctx.view.claims].filter((f) => {
+    if (f.always) return true;
+    // 관계 사실은 당사자 둘 다 이 장면에 나오거나 언급될 때만 싣는다 (불출연 인물 관계 오염 방지)
+    if (f.category === "relation" && f.object) return inScene.has(f.subject) && inScene.has(f.object);
+    return focus.has(f.subject) || (f.object && focus.has(f.object));
+  });
   facts = knownTo(ctx.view, facts, contract.pov);
   facts = facts.filter((f) => !windowNode || f.evidence?.node !== windowNode);
   // cast-profiles에 이미 실린 출연진의 고정 작가 설정은 다시 넣지 않는다

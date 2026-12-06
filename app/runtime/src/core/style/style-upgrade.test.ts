@@ -464,4 +464,69 @@ describe("문체 교정 개선 (우선순위 1~3)", () => {
     expect(variedRes.findings).toHaveLength(0);
     expect(runChecks({ ...base, text: varied }).some((f) => f.rule === "style.rhythm")).toBe(false);
   });
+
+  test("설명조 억제: 첫 장면 지시에서 독자용 해설 유도를 빼고, scene-facts는 배경 참고로 표기하며 불출연 인물 관계를 제외한다", () => {
+    const { work, cleanup } = tempWork();
+    try {
+      const bible = work.bible();
+      const [cast0, offstage] = bible.entities;
+      expect(cast0 && offstage).toBeTruthy();
+      const view = computeState(work, bible, []);
+      // 불출연 인물(offstage) → 출연 인물(cast0) 방향의 관계 사실 추가
+      view.facts.push({
+        id: "f_offstage_rel",
+        subject: offstage!.id,
+        category: "relation",
+        attr: cast0!.name,
+        object: cast0!.id,
+        value: "출연하지 않는 인물이 출연 인물을 경계하는 관계",
+        origin: "author",
+        authority: "hard",
+        standing: "world",
+        validFrom: "root",
+      });
+      const ctx = { work, bible, view, path: [], summaries: [] };
+      const contract = {
+        id: "c_first",
+        chapter: "ch1",
+        index: 1,
+        gist: "첫 장면 시험",
+        cast: [cast0!.id],
+        introduces: [],
+        pov: cast0!.id,
+        must: [],
+        mustNot: [],
+        length: { target: 1000, max: 2000 },
+        created: new Date().toISOString(),
+      };
+      const user = writeMessages(ctx, contract).messages[1]!.content;
+      expect(user).toContain("브리핑하거나 해설하지 않고");
+      expect(user).not.toContain("독자가 따라올 수 있는 속도로");
+      expect(user).not.toContain("# 이 장면에 필요한 사실");
+      expect(user).not.toContain("출연하지 않는 인물이 출연 인물을 경계하는 관계");
+      if (user.includes("배경 참고 사실")) {
+        expect(user).toContain("# 배경 참고 사실 (설정 충돌 방지용 — 본문에 나열하거나 해설하지 않는다)");
+      }
+    } finally {
+      cleanup();
+    }
+  });
+
+  test("행동 묘사 과밀(style.action)과 장면 내 표현 반복(style.repeat)을 서술에서 잡는다", () => {
+    const repetitive = [
+      "에다는 손을 들어 고개를 숙이고 시선을 내렸다. 입술을 다물고 어깨를 움츠린 채 숨을 골랐다.",
+      "마테오는 손을 흔들며 고개를 끄덕였다. 시선을 돌리고 입술을 떼며 어깨를 들썩였다.",
+      "에다가 빈 접시를 식탁에 놓았다. 다시 손가락을 오므리고 고개를 들었다.",
+      "마테오가 빈 접시를 바라보았다. 그의 눈이 흔들리고 숨이 짧아졌다.",
+      "에다는 빈 접시를 치우지 않았다. 손끝이 식탁을 스치고 무릎이 떨렸다.",
+      "창밖에는 찬 바람이 불었고 가로등 불빛이 젖은 돌바닥 위로 길게 번졌다.",
+      "골목 끝에서 수레 바퀴가 굴러가는 소리가 희미하게 들렸다 사라졌다.",
+      "오븐 안에서는 붉은 불씨가 천천히 가라앉고 있었다.",
+      "가게 안의 벽시계가 일곱 시를 알리며 낮게 울렸다.",
+      "에다는 주전자를 들어 찻잔에 뜨거운 물을 천천히 따랐다.",
+    ].join(" ");
+    const fs = runChecks({ ...base, text: repetitive });
+    expect(fs.some((f) => f.rule === "style.action" && f.sub === "신체 동작 과밀")).toBe(true);
+    expect(fs.some((f) => f.rule === "style.repeat" && f.sub === "장면 내 표현 반복")).toBe(true);
+  });
 });

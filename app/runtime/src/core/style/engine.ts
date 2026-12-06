@@ -13,7 +13,8 @@ import type { AddressRule, CountNote, Fact, Finding, Id, Node, RunRecord, SceneC
 import { newId, nowIso, parseJsonObject, quoteInText } from "../util.ts";
 import { computeState } from "../kernel/state.ts";
 import {
-  BURSTINESS_LOW_CV, BURSTINESS_MIN_SENTS, CLICHE_ENDING_RE, CONTRAST_PATTERNS, DEFAULT_SEVERITY, EXPLANATORY_PATTERNS, GUIDE_TEXT, HONORIFIC_END,
+  BODY_ACTION_MIN_HITS, BODY_ACTION_MIN_WORDS, BODY_ACTION_PER_100_WORDS, BODY_ACTION_RE, BURSTINESS_LOW_CV, BURSTINESS_MIN_SENTS,
+  CLICHE_ENDING_RE, CONTRAST_PATTERNS, DEFAULT_SEVERITY, EXPLANATORY_PATTERNS, GUIDE_TEXT, HONORIFIC_END, IN_SCENE_REPEAT_MIN,
   JUDGE_TEXT, LATIN_ALLOW, LONG_MODIFIER_CHARS, LONG_MODIFIER_COMMAS, META, PARAGRAPH_DIALOGUE_LONE, PARAGRAPH_DIALOGUE_MIN,
   PARAGRAPH_NARRATION_MID, PARAGRAPH_NARRATION_MIN, PASSIVE_FIX, PASSIVE_RE, PLAIN_END, REVIEW_RULES, SIMILE_MIN_HITS, SIMILE_MIN_WORDS,
   SIMILE_PER_100_WORDS, SIMILE_RE, STYLE_NOTE_RULES, TELL_TYPES, TIME_JUMP, TRANSLATIONESE,
@@ -178,6 +179,55 @@ export function runChecks(input: CheckInput): Finding[] {
       sub: "직유 과다",
       quote: similes[0]?.[0].trim(),
       message: `서술 직유 밀도 100어절당 ${((similes.length / words) * 100).toFixed(1)} (${similes.length}회)`,
+    });
+  }
+
+  // 신체 동작 어휘 과밀 (서술에서만 본다)
+  const bodyHits = [...narr.matchAll(BODY_ACTION_RE)];
+  if (words >= BODY_ACTION_MIN_WORDS && bodyHits.length >= BODY_ACTION_MIN_HITS && (bodyHits.length / words) * 100 > BODY_ACTION_PER_100_WORDS) {
+    raws.push({
+      rule: "style.action",
+      sub: "신체 동작 과밀",
+      quote: bodyHits[0]?.[0],
+      message: `서술 신체 동작 어휘가 잦다 (100어절당 ${((bodyHits.length / words) * 100).toFixed(1)}, ${bodyHits.length}회)`,
+    });
+  }
+
+  // 장면 내 동작·소품 표현 반복 (서술에서 같은 2어절 구가 3회 이상 반복)
+  const STOP_TOKENS = new Set([
+    "그", "이", "저", "것", "수", "때", "곳", "일", "말", "안", "밖", "위", "아래", "앞", "뒤", "옆", "속", "중", "채", "쪽", "등",
+    "한", "두", "세", "더", "다", "또", "이미", "아직", "다시", "그냥", "없이", "있었", "없었", "했다", "였다", "이었다",
+  ]);
+  const nameTokens = new Set([...input.names.keys()].flatMap((n) => n.split(/\s+/)).filter(Boolean));
+  const normToken = (raw: string) => {
+    const k = raw.replace(/[^가-힣]/g, "");
+    if (!k) return "";
+    return k.length >= 3 ? k.replace(/(?:은|는|이|가|을|를|에|의|로|도|와|과|만)$/, "") : k;
+  };
+  const pairCounts = new Map<string, { count: number; sample: string }>();
+  for (const s of narr.split(/(?<=[.!?…])\s+|\n+/)) {
+    const rawWords = s.trim().split(/\s+/).filter(Boolean);
+    const seenInSent = new Set<string>();
+    for (let i = 0; i + 1 < rawWords.length; i++) {
+      const a = normToken(rawWords[i]!);
+      const b = normToken(rawWords[i + 1]!);
+      if (!a || !b || a.length + b.length < 3 || b.length < 2) continue;
+      if (STOP_TOKENS.has(a) || STOP_TOKENS.has(b) || nameTokens.has(a) || nameTokens.has(b)) continue;
+      const key = `${a} ${b}`;
+      if (seenInSent.has(key)) continue;
+      seenInSent.add(key);
+      const cur = pairCounts.get(key);
+      if (cur) cur.count++;
+      else pairCounts.set(key, { count: 1, sample: `${rawWords[i]} ${rawWords[i + 1]}` });
+    }
+  }
+  const topRepeat = [...pairCounts.values()].filter((v) => v.count >= IN_SCENE_REPEAT_MIN).sort((a, b) => b.count - a.count)[0];
+  if (topRepeat) {
+    raws.push({
+      rule: "style.repeat",
+      sub: "장면 내 표현 반복",
+      quote: topRepeat.sample,
+      message: `한 장면 안에서 같은 표현이 되풀이됐다 ('${topRepeat.sample}', ${topRepeat.count}회)`,
     });
   }
 
