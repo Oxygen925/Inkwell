@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { staticBlock } from "../assemble/assemble.ts";
-import { writeMessages } from "../assemble/recipes.ts";
+import { reviewMessages, writeMessages } from "../assemble/recipes.ts";
 import { draftMessages, redoMessages } from "../../modules/plot/draft-flow.ts";
 import { runScenes } from "../kernel/loop.ts";
 import { computeState } from "../kernel/state.ts";
@@ -13,7 +13,7 @@ import { mockScript } from "../mock.ts";
 import { initWork } from "../sample.ts";
 import { Work } from "../store.ts";
 import { writeTextAtomic } from "../util.ts";
-import { codeCheck, runChecks, sentenceRhythm, styleGuides } from "./engine.ts";
+import { codeCheck, reviewDraft, runChecks, sentenceRhythm, styleGuides } from "./engine.ts";
 import { polishMessages } from "./polish.ts";
 import { Lab } from "./lab.ts";
 import { DRAFT_WRITING_BASICS } from "./rules-plot.ts";
@@ -528,5 +528,63 @@ describe("문체 교정 개선 (우선순위 1~3)", () => {
     const fs = runChecks({ ...base, text: repetitive });
     expect(fs.some((f) => f.rule === "style.action" && f.sub === "신체 동작 과밀")).toBe(true);
     expect(fs.some((f) => f.rule === "style.repeat" && f.sub === "장면 내 표현 반복")).toBe(true);
+  });
+
+  test("검수(review): 직전 장면 끝을 reviewMessages에 싣고, 직전 장면 문장을 against로 삼은 scene.continuity를 통과시킨다", async () => {
+    const { work, cleanup } = tempWork();
+    try {
+      const bible = work.bible();
+      const prevNode = {
+        id: "n_prev_cont",
+        by: "model" as const,
+        body: "첫 문단이다.\n\n에다는 오븐 문을 닫고 쇠고리를 단단히 걸었다.",
+        via: "run" as const,
+        chapter: "ch1",
+        created: new Date().toISOString(),
+      };
+      const ctx = { work, bible, view: computeState(work, bible, [prevNode]), path: [prevNode], summaries: [] };
+      const contract = {
+        id: "c_cont",
+        chapter: "ch1",
+        index: 2,
+        gist: "연속성 시험",
+        cast: [bible.entities[0]!.id],
+        introduces: [],
+        pov: bible.entities[0]!.id,
+        must: [],
+        mustNot: [],
+        length: { target: 1000, max: 2000 },
+        created: new Date().toISOString(),
+      };
+      const draftText = "에다는 열린 오븐 문을 밀어 닫으려 했다.";
+      const rm = reviewMessages(ctx, contract, [], draftText);
+      expect(rm.messages[1]!.content).toContain("# 직전 장면의 마지막 대목 (장면 경계 연속성 대조용)");
+      expect(rm.messages[1]!.content).toContain("에다는 오븐 문을 닫고 쇠고리를 단단히 걸었다.");
+
+      const fakeCaller = {
+        call: async () => ({
+          callId: "c_fake",
+          text: JSON.stringify({
+            findings: [
+              {
+                rule: "scene.continuity",
+                quote: "에다는 열린 오븐 문을 밀어 닫으려 했다.",
+                against: "에다는 오븐 문을 닫고 쇠고리를 단단히 걸었다.",
+                message: "직전 장면 끝에서 닫아 걸어 둔 오븐 문이 설명 없이 열려 있다.",
+              },
+            ],
+          }),
+          finish: "complete" as const,
+        }),
+      } as unknown as Parameters<typeof reviewDraft>[1];
+      const checked = codeCheck(ctx, contract, draftText, "complete");
+      const res = await reviewDraft(ctx, fakeCaller, contract, [], { work: draftText, stripped: checked.stripped });
+      expect(res.dropped).toBe(0);
+      expect(res.findings).toHaveLength(1);
+      expect(res.findings[0]!.rule).toBe("scene.continuity");
+      expect(res.findings[0]!.severity).toBe("hard");
+    } finally {
+      cleanup();
+    }
   });
 });

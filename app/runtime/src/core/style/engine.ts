@@ -3,7 +3,7 @@
 
 import type { BannedEntry, Bible } from "../bible.ts";
 import { buildNameMap } from "../bible.ts";
-import { type Assembled, type Ctx, extend } from "../assemble/assemble.ts";
+import { type Assembled, type Ctx, extend, history, historyTail } from "../assemble/assemble.ts";
 import { reviewMessages, rewriteTask, writeMessages } from "../assemble/recipes.ts";
 import { modules, type RunOptions, type Step } from "../kernel/module.ts";
 import type { Caller } from "../llm.ts";
@@ -351,6 +351,7 @@ export async function reviewDraft(ctx: Ctx, caller: Caller, contract: SceneContr
   if (!raw) return { findings: out, callId: r.callId, ok: false, dropped: 0 };
   let dropped = 0;
   const factById = new Map(ctx.view.facts.map((f) => [f.id, f]));
+  const prevTail = historyTail(history(ctx).text);
   for (const f of raw.findings ?? []) {
     if (!f.rule || !REVIEW_RULES.has(f.rule) || !quoteInText(f.quote, ev.stripped.text)) { // 인용 검증 (3부 6.2절)
       dropped++;
@@ -370,8 +371,8 @@ export async function reviewDraft(ctx: Ctx, caller: Caller, contract: SceneContr
       "voice.drift": !!entity && contract.cast.includes(entity),
       // 시나리오의 오류: 원인인 단계 번호가 있어야 한다. 이 검출이 있으면 루프가 시나리오를 다시 쓴다 (2026-11-24 사용자 결정, hard)
       "scenario.flaw": contractIds.some((x) => x.startsWith("s")),
-      // 장면 안 모순: 어긋나는 다른 문장도 초안에 있어야 한다 (2026-11-16 사용자 결정, hard)
-      "scene.continuity": !!f.against?.trim() && f.against.trim() !== f.quote?.trim() && quoteInText(f.against, ev.stripped.text),
+      // 장면 안·장면 경계 모순: 어긋나는 앞 문장이 초안 앞부분이나 직전 장면 마지막 대목에 있어야 한다 (hard)
+      "scene.continuity": !!f.against?.trim() && f.against.trim() !== f.quote?.trim() && (quoteInText(f.against, ev.stripped.text) || (prevTail ? quoteInText(f.against, prevTail) : false)),
       // 강조·정보·설명 과다: 종류만 맞으면 된다 (인용은 위에서 확인했다)
       "style.tell": TELL_TYPES.has(f.type?.trim() ?? ""),
     };
